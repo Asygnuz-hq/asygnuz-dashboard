@@ -12,6 +12,7 @@ import {
   type ReunionVista,
   type ArchivoVista,
   type ContenidoVista,
+  type PiezaVista,
 } from "@/components/portal/VistaPortal";
 import { AperturaLogo } from "@/components/portal/AperturaLogo";
 import {
@@ -55,6 +56,7 @@ function VistaPreviaInterior({ tenantId }: { tenantId: string }) {
   const [archivos, setArchivos] = useState<ArchivoVista[]>([]);
   const [contenido, setContenido] = useState<ContenidoVista[]>([]);
   const [hojas, setHojas] = useState<HojaTrabajo[]>([]);
+  const [piezas, setPiezas] = useState<PiezaVista[]>([]);
   const [probandoSplash, setProbandoSplash] = useState(false);
 
   useEffect(() => {
@@ -75,6 +77,10 @@ function VistaPreviaInterior({ tenantId }: { tenantId: string }) {
           (data.contenido ?? []).filter((c: ContenidoVista) => c.visible_cliente !== false)
         );
         setHojas((data.hojas ?? []).filter((h: HojaTrabajo) => h.visible_cliente === true));
+        // Las piezas van por su propio endpoint (necesitan URL firmada), así
+        // que se piden aparte. Si fallan, la vista previa igual se muestra.
+        const piezasData = await api(`/api/portal-admin/clientes/${tenantId}/piezas`).catch(() => null);
+        setPiezas((piezasData?.piezas ?? []) as PiezaVista[]);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Error cargando la vista previa.");
       }
@@ -183,6 +189,8 @@ function VistaPreviaInterior({ tenantId }: { tenantId: string }) {
           reuniones={reuniones}
           hojas={hojas}
           hrefParrilla={`/portal-admin/${tenantId}/parrilla`}
+          piezas={piezas}
+          hrefPiezas={`/portal-admin/${tenantId}/piezas`}
           hrefHojas={`/portal-admin/${tenantId}/hojas`}
           onDescargarArchivo={descargar}
           avance={avance}
