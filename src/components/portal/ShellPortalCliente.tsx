@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarDots,
+  CheckCircle,
   HouseSimple,
   SignOut,
   Table,
@@ -30,6 +32,7 @@ export type DatosTenantShell = {
 const NAV = [
   { href: "/portal", label: "Resumen", Icon: HouseSimple },
   { href: "/portal/parrilla", label: "Parrilla", Icon: CalendarDots },
+  { href: "/portal/piezas", label: "Aprobar", Icon: CheckCircle },
   { href: "/portal/hojas", label: "Hojas", Icon: Table },
 ];
 
@@ -64,6 +67,24 @@ function ShellPortalInterior({
   const router = useRouter();
   const { modo } = usePortalTheme();
   const acento = tenant.colorAcento || "#C9A45C";
+
+  // Cuántas piezas esperan respuesta del cliente: va como número en el botón
+  // "Aprobar". Se vuelve a contar al cambiar de página, para que baje apenas
+  // el cliente aprueba y vuelve a otra sección. RLS ya lo limita a su tenant.
+  const [pendientes, setPendientes] = useState(0);
+  useEffect(() => {
+    let vigente = true;
+    createClient()
+      .from("portal_piezas")
+      .select("id", { count: "exact", head: true })
+      .eq("estado", "pendiente")
+      .then(({ count }) => {
+        if (vigente) setPendientes(count ?? 0);
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [pathname]);
 
   async function salir() {
     const supabase = createClient();
@@ -148,6 +169,15 @@ function ShellPortalInterior({
                     style={activo ? { color: "var(--p-accent-ink)" } : undefined}
                   />
                   <span>{label}</span>
+                  {href === "/portal/piezas" && pendientes > 0 && (
+                    <span
+                      className="inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] font-bold leading-5 text-white"
+                      style={{ backgroundColor: "var(--warning)" }}
+                      aria-label={`${pendientes} por revisar`}
+                    >
+                      {pendientes}
+                    </span>
+                  )}
                 </Link>
               );
             })}
