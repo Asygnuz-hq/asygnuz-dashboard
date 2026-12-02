@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Script from "next/script";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpRight, LockSimple, ShieldCheck } from "@phosphor-icons/react";
 import { createClient } from "@/lib/supabase/client";
 import type { BrandingPortal } from "@/lib/portal/subdominio";
@@ -361,8 +361,18 @@ function LoginPortalWhiteLabel({ branding }: { branding: BrandingPortal }) {
 // ------------------------------------------------------------------
 // Login estándar del dashboard interno de ASYGNUZ (app.asygnuz.com)
 // ------------------------------------------------------------------
+// A dónde mandar después de entrar. Lo usa el callback de Meta: si la sesión
+// se venció a mitad del flujo de OAuth, te deja en /login?volver=... y al
+// entrar caes donde ibas, no en la home. Solo rutas internas: un "volver"
+// que apunte afuera (o a //otro-dominio) se ignora.
+function destinoSeguro(volver: string | null) {
+  if (!volver || !volver.startsWith("/") || volver.startsWith("//")) return "/";
+  return volver;
+}
+
 function LoginDashboardInterno() {
   const router = useRouter();
+  const destino = destinoSeguro(useSearchParams().get("volver"));
   const supabase = createClient();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -437,7 +447,7 @@ function LoginDashboardInterno() {
       return;
     }
 
-    router.push("/");
+    router.push(destino);
     router.refresh();
   }
 
@@ -466,7 +476,7 @@ function LoginDashboardInterno() {
       return;
     }
 
-    router.push("/");
+    router.push(destino);
     router.refresh();
   }
 

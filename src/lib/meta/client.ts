@@ -79,7 +79,17 @@ async function graphFetch<T>(
   base: string = GRAPH_URL
 ): Promise<T> {
   const url = new URL(`${base}${path}`);
-  Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+  Object.entries(params).forEach(([k, v]) => {
+    // Un valor vacío (o el string "undefined", que es lo que deja
+    // searchParams.set cuando le pasan undefined) hace que Meta no pueda
+    // resolver el contexto de la app y conteste "Unsupported request -
+    // method type: get", un error que no dice nada de lo que pasó de
+    // verdad. Mejor fallar acá, nombrando el parámetro.
+    if (v === undefined || v === null || v === "" || v === "undefined" || v === "null") {
+      throw new Error(`Graph API ${path} -> falta el parámetro "${k}" (llegó vacío)`);
+    }
+    url.searchParams.set(k, v);
+  });
   const res = await fetch(url.toString(), { cache: "no-store" });
   const body = await res.json();
   if (!res.ok) {
@@ -184,7 +194,25 @@ export async function exchangeInstagramCode(
     throw new Error(`Instagram OAuth -> ${data?.error_message ?? texto}`);
   }
   const idCrudo = texto.match(/"user_id"\s*:\s*"?(\d+)"?/)?.[1] ?? String(data.user_id);
-  return { accessToken: data.access_token, instagramUserId: idCrudo };
+
+  // Instagram devuelve el token de dos formas según la configuración de la
+  // app: plano ({access_token, user_id}) o envuelto ({data:[{...}]}). Si solo
+  // se lee la plana, con la envuelta sale accessToken = undefined, el canje a
+  // token largo se manda con access_token=undefined y Meta contesta
+  // "Unsupported request - method type: get", que no dice nada del problema
+  // real. Se aceptan las dos.
+  const accessToken: string | undefined =
+    data?.access_token ?? (Array.isArray(data?.data) ? data.data[0]?.access_token : undefined);
+  if (!accessToken) {
+    // Se nombran las llaves que llegaron, nunca sus valores: acá viaja el
+    // token de la cuenta del cliente.
+    const llaves = Object.keys(data ?? {}).join(", ") || "ninguna";
+    throw new Error(
+      `Instagram OAuth -> la respuesta no trae access_token (llaves recibidas: ${llaves})`
+    );
+  }
+
+  return { accessToken, instagramUserId: idCrudo };
 }
 
 // id (como texto, exacto) y username de la cuenta dueña del token. Es la

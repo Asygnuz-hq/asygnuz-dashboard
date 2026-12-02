@@ -21,7 +21,22 @@ export async function GET(request: Request) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    return Response.json({ error: "No autorizado" }, { status: 401 });
+    // Meta nos devuelve por navegación del navegador, no por fetch: un JSON
+    // 401 acá es una pantalla en blanco sin salida. Esta ruta además no pasa
+    // por el proxy (src/proxy.ts excluye /api/), así que es la única que
+    // puede llegar sin sesión aunque la persona creyera tenerla. Se manda a
+    // iniciar sesión y se vuelve a /metricas/clientes para reintentar.
+    // El code de Meta NO se arrastra en la URL: es de un solo uso y ya quedó
+    // atado a un state que vence, así que la conexión se reinicia limpia.
+    return Response.redirect(
+      new URL(
+        `/login?volver=${encodeURIComponent("/metricas/clientes")}&motivo=${encodeURIComponent(
+          "Se venció la sesión durante la conexión con Meta. Entra y vuelve a conectar."
+        )}`,
+        request.url
+      ),
+      302
+    );
   }
   const bloqueo = await bloqueoMfa(supabase);
   if (bloqueo) return bloqueo;
