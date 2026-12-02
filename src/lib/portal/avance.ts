@@ -13,6 +13,7 @@ import {
   type MetaConexion,
   type InstagramMedia,
 } from "@/lib/meta/client";
+import { leerConversiones, roasDelTotal, formatoRoas } from "@/lib/meta/conversiones";
 import type {
   AvanceCliente,
   BloqueContenido,
@@ -29,15 +30,11 @@ import type {
 const SLUG_ASYGNUZ = "asygnuz";
 const DIAS_PROXIMAS = 14;
 
-// Acciones de conversión que cuentan como resultado para el cliente
-const ACCIONES_RESULTADO = new Set([
-  "onsite_conversion.messaging_conversation_started_7d",
-  "lead",
-  "onsite_conversion.lead_grouped",
-  "offsite_conversion.fb_pixel_lead",
-  "offsite_conversion.fb_pixel_purchase",
-  "purchase",
-]);
+// Los resultados (compras, leads y conversaciones) se leen con
+// leerConversiones (src/lib/meta/conversiones.ts). Antes había aquí una lista
+// que sumaba 'lead' + 'fb_pixel_lead' + 'lead_grouped' y 'purchase' +
+// 'fb_pixel_purchase': como 'lead' y 'purchase' ya incluyen a los otros, cada
+// lead y cada venta se contaban dos veces, y eso llegaba al portal del cliente.
 
 function numero(valor: unknown): number {
   const n = Number(valor);
@@ -125,6 +122,18 @@ async function ejecutarCalculoAvance(tenantId: string, periodo: PeriodoMetricas)
       partes.push(
         `En Meta Ads has invertido ${gastoFmt}, logrando ${pauta.resultados.toLocaleString("es-CO")} resultados a ${cprFmt} por resultado.`
       );
+      // Solo si Meta atribuyó ventas: decir "ROAS 0" cuando lo que falta es
+      // medición confundiría al cliente.
+      if (pauta.compras > 0) {
+        const ventasFmt = new Intl.NumberFormat("es-CO", {
+          style: "currency",
+          currency: pauta.moneda ?? "COP",
+          maximumFractionDigits: 0,
+        }).format(pauta.valorCompras);
+        partes.push(
+          `Meta atribuye ${pauta.compras.toLocaleString("es-CO")} ventas por ${ventasFmt} a la pauta: un retorno de ${formatoRoas(pauta.roas)}.`
+        );
+      }
     } else {
       partes.push("Tu cuenta publicitaria de Meta Ads está conectada y preparada para activar campañas.");
     }
@@ -400,6 +409,9 @@ async function bloquePauta(conexiones: MetaConexion[], dias: number, presupuesto
     resultadosDelta: null,
     cprPromedio: 0,
     cprDelta: null,
+    compras: 0,
+    valorCompras: 0,
+    roas: null,
     presupuestoPlaneado,
     porcentajePresupuesto: 0,
     frecuenciaPromedio: 0,
@@ -428,9 +440,8 @@ async function bloquePauta(conexiones: MetaConexion[], dias: number, presupuesto
         bloque.moneda = moneda || "COP";
 
         for (const f of filas) {
-          const res = (f.actions ?? [])
-            .filter((a) => ACCIONES_RESULTADO.has(a.action_type))
-            .reduce((s, a) => s + numero(a.value), 0);
+          const conv = leerConversiones(f);
+          const res = conv.resultados;
           const gastoCampana = numero(f.spend);
           const campana: CampanaAvance = {
             id: f.campaign_name,
@@ -442,8 +453,13 @@ async function bloquePauta(conexiones: MetaConexion[], dias: number, presupuesto
             ctr: numero(f.ctr),
             resultados: res,
             cpr: res > 0 ? Math.round(gastoCampana / res) : 0,
+            compras: conv.compras,
+            valorCompras: conv.valorCompras,
+            roas: conv.roas,
           };
           bloque.campanas.push(campana);
+          bloque.compras += conv.compras;
+          bloque.valorCompras += conv.valorCompras;
           bloque.gasto += campana.gasto;
           bloque.impresiones += numero(f.impressions);
           bloque.alcance += campana.alcance;
@@ -457,6 +473,8 @@ async function bloquePauta(conexiones: MetaConexion[], dias: number, presupuesto
             fecha: d.fecha,
             gasto: d.gasto,
             resultados: d.resultados,
+            compras: d.compras,
+            valorCompras: d.valorCompras,
           }));
         }
 
@@ -466,9 +484,8 @@ async function bloquePauta(conexiones: MetaConexion[], dias: number, presupuesto
             const gastoAd = numero(ad.spend);
             const clicsAd = numero(ad.clicks);
             const impAd = numero(ad.impressions);
-            const resAd = (ad.actions ?? [])
-              .filter((a) => ACCIONES_RESULTADO.has(a.action_type))
-              .reduce((s, a) => s + numero(a.value), 0);
+            const convAd = leerConversiones(ad);
+            const resAd = convAd.resultados;
             const freq = numero(ad.frequency) || 1.0;
             return {
               id: ad.ad_id ?? `ad-${idx}`,
@@ -483,6 +500,9 @@ async function bloquePauta(conexiones: MetaConexion[], dias: number, presupuesto
               ctr: numero(ad.ctr),
               resultados: resAd,
               cpr: resAd > 0 ? Math.round(gastoAd / resAd) : 0,
+              compras: convAd.compras,
+              valorCompras: convAd.valorCompras,
+              roas: convAd.roas,
               hookRate: 0,
               holdRate: 0,
               frecuencia: Number(freq.toFixed(2)),
@@ -499,6 +519,7 @@ async function bloquePauta(conexiones: MetaConexion[], dias: number, presupuesto
   // Calcular métricas agregadas SOLO si hay campañas reales
   if (bloque.campanas.length > 0) {
     bloque.cprPromedio = bloque.resultados > 0 ? Math.round(bloque.gasto / bloque.resultados) : 0;
+    bloque.roas = roasDelTotal(bloque.campanas);
     bloque.ctrPromedio = bloque.impresiones > 0 ? Number(((bloque.clics / bloque.impresiones) * 100).toFixed(2)) : 0;
     bloque.porcentajePresupuesto = presupuestoPlaneado && presupuestoPlaneado > 0
       ? Math.min(Math.round((bloque.gasto / presupuestoPlaneado) * 100), 100)

@@ -67,6 +67,10 @@ export type CampanaAvance = {
   ctr: number;
   resultados: number;
   cpr: number;
+  // Ventas que Meta atribuye a la campaña. roas null = sin gasto.
+  compras: number;
+  valorCompras: number;
+  roas: number | null;
 };
 
 export type AnuncioGanador = {
@@ -82,6 +86,9 @@ export type AnuncioGanador = {
   ctr: number;
   resultados: number;
   cpr: number;
+  compras: number;
+  valorCompras: number;
+  roas: number | null;
   hookRate: number; // % visualización >3s
   holdRate: number; // % retención continua
   frecuencia: number;
@@ -108,12 +115,17 @@ export type BloquePauta = {
   resultados: number;
   resultadosDelta: DeltaComparativo | null;
   cprPromedio: number;
+  // Ventas atribuidas por Meta en el periodo y su retorno. El ROAS se calcula
+  // sobre los totales (valor total / gasto total), nunca promediando campañas.
+  compras: number;
+  valorCompras: number;
+  roas: number | null;
   cprDelta: DeltaComparativo | null;
   presupuestoPlaneado: number | null;
   porcentajePresupuesto: number | null;
   frecuenciaPromedio: number;
   semaforoFrecuencia: "verde" | "ambar" | "rojo";
-  serieDiaria: { fecha: string; gasto: number; resultados: number }[];
+  serieDiaria: { fecha: string; gasto: number; resultados: number; compras: number; valorCompras: number }[];
   embudo: {
     etapa: string;
     valor: number;

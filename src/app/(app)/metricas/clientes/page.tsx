@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiCard } from "@/components/KpiCard";
+import { leerConversiones, roasDelTotal, formatoRoas } from "@/lib/meta/conversiones";
 import { useIsAdmin } from "@/lib/useIsAdmin";
 import type { MetaInsightRow, InstagramMedia, PuntoDiario, InstagramDemografia, FacebookPost } from "@/lib/meta/client";
 
@@ -25,13 +26,6 @@ type Conexion = {
   instagram_business_id: string | null;
   instagram_username: string | null;
   token_expira_en: string | null;
-};
-
-const ACCION_LABEL: Record<string, string> = {
-  "offsite_conversion.fb_pixel_lead": "Leads",
-  onsite_conversion_messaging_conversation_started_7d: "Conversaciones",
-  link_click: "Clics en el enlace",
-  purchase: "Compras",
 };
 
 function numero(valor: string): string {
@@ -344,9 +338,26 @@ function descargarCSV(
       `CPC (${monedaAds})`,
       `CPM (${monedaAds})`,
       "CTR",
+      "Compras",
+      `Valor compras (${monedaAds})`,
+      "ROAS",
+      "Leads y conversaciones",
     ]);
     insights.forEach((r) => {
-      filas.push([r.campaign_name, r.spend, r.impressions, r.reach, r.cpc, r.cpm, r.ctr]);
+      const c = leerConversiones(r);
+      filas.push([
+        r.campaign_name,
+        r.spend,
+        r.impressions,
+        r.reach,
+        r.cpc,
+        r.cpm,
+        r.ctr,
+        String(c.compras),
+        String(c.valorCompras),
+        c.roas === null ? "" : c.roas.toFixed(2),
+        String(c.leads + c.conversaciones),
+      ]);
     });
     filas.push([]);
   }
@@ -573,6 +584,18 @@ export default function MetricasClientesPage() {
   const totalImpresiones = insights?.reduce((acc, r) => acc + Number(r.impressions), 0) ?? 0;
   const totalAlcanceAds = insights?.reduce((acc, r) => acc + Number(r.reach), 0) ?? 0;
   const cpmPonderado = totalImpresiones ? (totalGasto / totalImpresiones) * 1000 : 0;
+
+  // Ventas que Meta atribuye a la pauta. El ROAS se saca de los totales
+  // (valor total / gasto total): promediar el ROAS de cada campaña mentiría.
+  const conversionesPorCampana =
+    insights?.map((r) => ({ gasto: Number(r.spend) || 0, ...leerConversiones(r) })) ?? [];
+  const totalCompras = conversionesPorCampana.reduce((acc, c) => acc + c.compras, 0);
+  const totalValorCompras = conversionesPorCampana.reduce((acc, c) => acc + c.valorCompras, 0);
+  const totalLeadsYConversaciones = conversionesPorCampana.reduce(
+    (acc, c) => acc + c.leads + c.conversaciones,
+    0
+  );
+  const roasTotal = roasDelTotal(conversionesPorCampana);
 
   const gastoAnterior = insightsAnterior?.reduce((acc, r) => acc + Number(r.spend), 0) ?? 0;
   const impresionesAnterior = insightsAnterior?.reduce((acc, r) => acc + Number(r.impressions), 0) ?? 0;
@@ -989,6 +1012,43 @@ export default function MetricasClientesPage() {
                   <KpiCard label="CPM ponderado" value={moneda(String(cpmPonderado), monedaAds)} />
                 </div>
 
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <KpiCard
+                    label="ROAS (atribuido por Meta)"
+                    value={totalCompras > 0 ? formatoRoas(roasTotal) : "—"}
+                    hint={
+                      totalCompras > 0
+                        ? `${moneda(String(totalValorCompras), monedaAds)} vendidos por cada ${moneda(String(totalGasto), monedaAds)} invertidos`
+                        : "Meta no tiene ventas atribuidas en el periodo. Mira la guía de abajo."
+                    }
+                  />
+                  <KpiCard label="Compras atribuidas" value={numero(String(totalCompras))} />
+                  <KpiCard
+                    label="Valor de las compras"
+                    value={totalCompras > 0 ? moneda(String(totalValorCompras), monedaAds) : "—"}
+                  />
+                  <KpiCard label="Leads y conversaciones" value={numero(String(totalLeadsYConversaciones))} />
+                </div>
+
+                {totalCompras === 0 && (
+                  <div className="glass rounded-2xl p-4 text-sm flex flex-col gap-1.5">
+                    <p className="font-semibold">¿Por qué no aparece ROAS?</p>
+                    <p className="text-muted">
+                      Meta solo calcula ROAS cuando recibe compras <strong>con valor</strong> y las puede atar a un
+                      anuncio. Si la tienda está bien conectada y aun así sale vacío, casi siempre es una de estas:
+                    </p>
+                    <ul className="text-muted list-disc pl-5 flex flex-col gap-0.5">
+                      <li>No ha habido ventas que vengan de un clic en un anuncio dentro de los 7 días anteriores.</li>
+                      <li>Quien compró rechazó las cookies: el píxel no carga y Meta no sabe de qué anuncio vino.</li>
+                      <li>La campaña no tiene el píxel de la tienda en «Seguimiento» (anuncio) o en la conversión (conjunto).</li>
+                      <li>La API de Conversiones no tiene el token puesto en la tienda (Admin → Integraciones).</li>
+                    </ul>
+                    <p className="text-muted">
+                      El ROAS real, contado con los pedidos pagados de la tienda, está en la tienda: Admin → Analítica.
+                    </p>
+                  </div>
+                )}
+
                 <div className="overflow-x-auto glass rounded-2xl">
                   <table className="w-full text-sm">
                     <thead>
@@ -1000,12 +1060,18 @@ export default function MetricasClientesPage() {
                         <th className="p-3 text-right">CPC ({monedaAds})</th>
                         <th className="p-3 text-right">CPM ({monedaAds})</th>
                         <th className="p-3 text-right">CTR</th>
-                        <th className="p-3 text-right">Resultado principal</th>
+                        <th className="p-3 text-right">Compras</th>
+                        <th className="p-3 text-right">Valor ({monedaAds})</th>
+                        <th className="p-3 text-right">ROAS</th>
+                        <th className="p-3 text-right">Leads / Conv.</th>
                       </tr>
                     </thead>
                     <tbody>
                       {insights.map((r, i) => {
-                        const accionPrincipal = r.actions?.sort((a, b) => Number(b.value) - Number(a.value))[0];
+                        // Antes la columna mostraba la acción con el número más
+                        // alto (casi siempre reproducciones o interacciones). Ahora
+                        // solo lo que vale: ventas, su valor y el retorno.
+                        const c = leerConversiones(r);
                         return (
                           <tr key={i} className="border-b border-border last:border-0">
                             <td className="p-3">{r.campaign_name}</td>
@@ -1015,10 +1081,15 @@ export default function MetricasClientesPage() {
                             <td className="p-3 text-right">{moneda(r.cpc, monedaAds)}</td>
                             <td className="p-3 text-right">{moneda(r.cpm, monedaAds)}</td>
                             <td className="p-3 text-right">{Number(r.ctr).toFixed(2)}%</td>
+                            <td className="p-3 text-right">{c.compras > 0 ? numero(String(c.compras)) : "—"}</td>
                             <td className="p-3 text-right">
-                              {accionPrincipal
-                                ? `${numero(accionPrincipal.value)} ${ACCION_LABEL[accionPrincipal.action_type] ?? accionPrincipal.action_type}`
-                                : "—"}
+                              {c.valorCompras > 0 ? moneda(String(c.valorCompras), monedaAds) : "—"}
+                            </td>
+                            <td className="p-3 text-right font-semibold">
+                              {c.compras > 0 ? formatoRoas(c.roas) : "—"}
+                            </td>
+                            <td className="p-3 text-right">
+                              {c.leads + c.conversaciones > 0 ? numero(String(c.leads + c.conversaciones)) : "—"}
                             </td>
                           </tr>
                         );

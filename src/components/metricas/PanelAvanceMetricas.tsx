@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { AvanceCliente, PeriodoMetricas } from "@/lib/portal/avanceTipos";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
+import { formatoRoas } from "@/lib/meta/conversiones";
 import { SelectorPeriodo } from "./SelectorPeriodo";
 import { KpiCard } from "./KpiCard";
 import { GraficaLinea } from "./GraficaLinea";
@@ -163,7 +164,15 @@ export function PanelAvanceMetricas({
           valor={pauta.conectado && pauta.campanas.length > 0 ? dinero(pauta.gasto, pauta.moneda) : pauta.conectado ? "$0 COP" : "—"}
           delta={pauta.campanas.length > 0 ? (pauta.gastoDelta ?? undefined) : undefined}
           acento={acento}
-          nota={pauta.conectado && pauta.campanas.length > 0 ? `${entero.format(pauta.resultados)} clientes potenciales` : pauta.conectado ? "Sin campañas en el periodo" : "Sin cuenta activa"}
+          nota={
+            pauta.conectado && pauta.campanas.length > 0
+              ? pauta.compras > 0
+                ? `ROAS ${formatoRoas(pauta.roas)} · ${entero.format(pauta.compras)} ventas atribuidas`
+                : `${entero.format(pauta.resultados)} resultados (compras, leads y conversaciones)`
+              : pauta.conectado
+                ? "Sin campañas en el periodo"
+                : "Sin cuenta activa"
+          }
           benchmark="Meta Ads en vivo"
         />
 
@@ -528,6 +537,35 @@ export function PanelAvanceMetricas({
                   <p className="text-[11px] text-muted leading-tight">
                     El público no está saturado y mantiene receptividad a los mensajes.
                   </p>
+                </div>
+              </div>
+
+              {/* Ventas atribuidas y retorno de la pauta */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="glass rounded-2xl p-4 flex flex-col gap-1">
+                  <p className="text-xs uppercase tracking-wider text-muted font-bold">ROAS atribuido por Meta</p>
+                  <p className="text-2xl font-bold" style={{ fontFamily: FUENTE_DISPLAY, color: acento }}>
+                    {pauta.compras > 0 ? formatoRoas(pauta.roas) : "—"}
+                  </p>
+                  <p className="text-[11px] text-muted leading-tight">
+                    {pauta.compras > 0
+                      ? `Por cada ${dinero(1000, pauta.moneda)} invertidos volvieron ${dinero(1000 * (pauta.roas ?? 0), pauta.moneda)} en ventas.`
+                      : "Meta todavía no atribuye ventas a la pauta en este periodo."}
+                  </p>
+                </div>
+                <div className="glass rounded-2xl p-4 flex flex-col gap-1">
+                  <p className="text-xs uppercase tracking-wider text-muted font-bold">Compras atribuidas</p>
+                  <p className="text-2xl font-bold" style={{ fontFamily: FUENTE_DISPLAY }}>
+                    {entero.format(pauta.compras)}
+                  </p>
+                  <p className="text-[11px] text-muted leading-tight">Ventas que Meta ata a un clic o vista de anuncio.</p>
+                </div>
+                <div className="glass rounded-2xl p-4 flex flex-col gap-1">
+                  <p className="text-xs uppercase tracking-wider text-muted font-bold">Valor de las compras</p>
+                  <p className="text-2xl font-bold" style={{ fontFamily: FUENTE_DISPLAY }}>
+                    {pauta.compras > 0 ? dinero(pauta.valorCompras, pauta.moneda) : "—"}
+                  </p>
+                  <p className="text-[11px] text-muted leading-tight">En la moneda de la cuenta de anuncios.</p>
                 </div>
               </div>
 

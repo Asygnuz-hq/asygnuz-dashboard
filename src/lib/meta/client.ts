@@ -1,6 +1,8 @@
 // Cliente contra la Graph API de Meta (Marketing API). Corre siempre en
 // servidor — el access_token de cada cliente nunca debe llegar al navegador.
 
+import { leerConversiones, type AccionMeta } from "./conversiones";
+
 const GRAPH_VERSION = "v21.0";
 const GRAPH_URL = `https://graph.facebook.com/${GRAPH_VERSION}`;
 // Base de la API de Instagram cuando se conecta por su propio login
@@ -34,7 +36,11 @@ export type MetaInsightRow = {
   cpm: string;
   ctr: string;
   frequency?: string;
-  actions?: { action_type: string; value: string }[];
+  actions?: AccionMeta[];
+  // Dinero de cada conversión (lo que vale la venta). Sin esto no hay ROAS:
+  // Meta solo diría cuántas compras, no cuánto vendieron.
+  action_values?: AccionMeta[];
+  purchase_roas?: AccionMeta[];
   date_start?: string;
   date_stop?: string;
 };
@@ -423,8 +429,10 @@ export type MetaAdInsightRow = {
   cpm: string;
   ctr: string;
   frequency?: string;
-  actions?: { action_type: string; value: string }[];
-  video_play_actions?: { action_type: string; value: string }[];
+  actions?: AccionMeta[];
+  action_values?: AccionMeta[];
+  purchase_roas?: AccionMeta[];
+  video_play_actions?: AccionMeta[];
   date_start?: string;
   date_stop?: string;
 };
@@ -447,6 +455,10 @@ export async function fetchInsights(
     "ctr",
     "frequency",
     "actions",
+    // Valor de las compras y ROAS que calcula Meta con su atribución. Sin
+    // estos dos el dashboard no podía mostrar ROAS: nunca pedía el dinero.
+    "action_values",
+    "purchase_roas",
   ];
   if (opts.level === "ad") {
     fields.push("ad_id", "ad_name", "video_play_actions");
@@ -478,19 +490,36 @@ export async function fetchInsights(
 export async function fetchInsightsDiarios(
   conexion: MetaConexion,
   opts: { since?: string; until?: string } = {}
-): Promise<{ fecha: string; gasto: number; impresiones: number; clics: number; resultados: number }[]> {
+): Promise<
+  {
+    fecha: string;
+    gasto: number;
+    impresiones: number;
+    clics: number;
+    resultados: number;
+    compras: number;
+    valorCompras: number;
+  }[]
+> {
   const filas = await fetchInsights(conexion, {
     ...opts,
     level: "account",
     time_increment: "1",
   });
-  return filas.map((f: MetaInsightRow) => ({
-    fecha: f.date_start ?? "",
-    gasto: Number(f.spend) || 0,
-    impresiones: Number(f.impressions) || 0,
-    clics: Number(f.clicks) || 0,
-    resultados: (f.actions ?? []).reduce((s: number, a: { action_type: string; value: string }) => s + (Number(a.value) || 0), 0),
-  }));
+  return filas.map((f: MetaInsightRow) => {
+    // Antes esto sumaba TODAS las acciones del día (likes, reproducciones,
+    // clics...) y la gráfica diaria no cuadraba con los totales del panel.
+    const c = leerConversiones(f);
+    return {
+      fecha: f.date_start ?? "",
+      gasto: Number(f.spend) || 0,
+      impresiones: Number(f.impressions) || 0,
+      clics: Number(f.clicks) || 0,
+      resultados: c.resultados,
+      compras: c.compras,
+      valorCompras: c.valorCompras,
+    };
+  });
 }
 
 export async function fetchAdsCreativesInsights(
