@@ -269,43 +269,68 @@ export async function exchangeInstagramLongLivedToken(
   );
 }
 
-// El canje a 60 días NO puede tumbar la conexión entera.
+// Vida de un token largo de Instagram según Meta: 60 días (5.184.000 s).
+export const VIDA_TOKEN_INSTAGRAM_SEG = 60 * 86400;
+
+/**
+ * Meta contesta "Unsupported request - method type: get" (código 100) cuando
+ * se pide canjear por uno de 60 días un token que YA es de 60 días. Con un
+ * token inválido el mismo endpoint contesta 190, así que el 100 no habla de la
+ * forma de la llamada sino del token: ya es largo.
+ */
+export function esCanjeSobreTokenLargo(mensaje: string): boolean {
+  return /unsupported request/i.test(mensaje) || /\[código 100\]/.test(mensaje);
+}
+
+/**
+ * Renueva un token largo de Instagram por otros 60 días. Es el camino que
+ * documenta Meta para los tokens largos: ig_refresh_token, no ig_exchange_token
+ * (el canje es solo para pasar de corto a largo). Meta exige que el token
+ * tenga al menos 24 horas; antes de eso responde error, y no pasa nada: el
+ * cron lo vuelve a intentar al otro día.
+ */
+export async function refrescarTokenInstagram(
+  tokenLargo: string
+): Promise<{ access_token: string; expires_in?: number }> {
+  return graphFetch(
+    "/refresh_access_token",
+    { grant_type: "ig_refresh_token", access_token: tokenLargo },
+    "https://graph.instagram.com"
+  );
+}
+
+// El token que se guarda al conectar Instagram, con su vencimiento real.
 //
-// Meta responde "Unsupported request - method type: get" a /access_token con
-// ig_exchange_token cuando el token que se le manda YA es de larga duración —
-// el endpoint existe y acepta GET (comprobado contra Meta con un token
-// inválido: contesta 190, no 100), así que el rechazo es por el token, no por
-// la forma de la llamada. En ese caso el camino correcto es ig_refresh_token.
+// Hoy Instagram entrega YA un token de 60 días en el intercambio del código
+// (no el de 1 hora que todavía describe la documentación): el canje lo
+// rechaza con código 100 y el refresco también, porque el token es largo pero
+// tiene menos de 24 horas. Antes eso quedaba como un aviso rojo y el token se
+// guardaba SIN fecha de vencimiento, así que el cron nunca lo renovaba y la
+// conexión moría sola a los 60 días.
 //
-// Si ninguno de los dos funciona, nos quedamos con el token que ya tenemos y
-// se avisa: una cuenta conectada con un aviso sirve; una pantalla de error
-// que no guarda nada, no.
+// Ahora: si Meta rechaza el canje por ser un token largo y el token sirve para
+// leer la cuenta, se guarda con sus 60 días y el cron lo refresca a tiempo.
 export async function tokenInstagramDeLargaDuracion(
-  tokenCorto: string
+  tokenInicial: string
 ): Promise<{ access_token: string; expires_in?: number; aviso?: string }> {
   try {
-    const largo = await exchangeInstagramLongLivedToken(tokenCorto);
+    const largo = await exchangeInstagramLongLivedToken(tokenInicial);
     if (largo?.access_token) return largo;
   } catch (errCanje) {
-    try {
-      const refrescado = await graphFetch<{ access_token: string; expires_in?: number }>(
-        "/refresh_access_token",
-        { grant_type: "ig_refresh_token", access_token: tokenCorto },
-        "https://graph.instagram.com"
-      );
-      if (refrescado?.access_token) return refrescado;
-    } catch {
-      // Se cae al respaldo de abajo con el motivo del primer intento, que es
-      // el que de verdad explica qué pasó.
-    }
     const motivo = errCanje instanceof Error ? errCanje.message : "error desconocido";
+    if (esCanjeSobreTokenLargo(motivo)) {
+      const sirve = await fetchInstagramMe(tokenInicial)
+        .then(() => true)
+        .catch(() => false);
+      if (sirve) return { access_token: tokenInicial, expires_in: VIDA_TOKEN_INSTAGRAM_SEG };
+    }
     return {
-      access_token: tokenCorto,
+      access_token: tokenInicial,
       aviso: `Instagram quedó conectado, pero Meta no entregó el token de 60 días: ${motivo}`,
     };
   }
   return {
-    access_token: tokenCorto,
+    access_token: tokenInicial,
     aviso: "Instagram quedó conectado con el token original: Meta respondió sin access_token.",
   };
 }

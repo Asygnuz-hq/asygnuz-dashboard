@@ -1,6 +1,6 @@
 import { cronAutorizado } from "@/lib/cronAuth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { exchangeForLongLivedToken, exchangeInstagramLongLivedToken, fechaExpiracion } from "@/lib/meta/client";
+import { exchangeForLongLivedToken, refrescarTokenInstagram, fechaExpiracion } from "@/lib/meta/client";
 
 // Vercel llama esta ruta una vez al día (ver vercel.json) con el header
 // Authorization: Bearer $CRON_SECRET. Cualquier otra llamada se rechaza.
@@ -23,7 +23,12 @@ export async function GET(request: Request) {
   const { data: conexiones, error } = await supabase
     .from("meta_conexiones")
     .select("id, cliente_nombre, access_token, token_expira_en, instagram_access_token, instagram_token_expira_en")
-    .or(`token_expira_en.lt.${pronto},instagram_token_expira_en.lt.${pronto}`);
+    // Los de Instagram SIN fecha también entran: son los que se guardaron
+    // antes de saber que Instagram ya entrega tokens largos, y nunca se iban a
+    // renovar (este cron solo miraba los que tenían fecha).
+    .or(
+      `token_expira_en.lt.${pronto},instagram_token_expira_en.lt.${pronto},and(instagram_access_token.not.is.null,instagram_token_expira_en.is.null)`
+    );
 
   if (error) {
     return Response.json({ ok: false, motivo: error.message }, { status: 500 });
@@ -53,9 +58,13 @@ export async function GET(request: Request) {
       }
     }
 
-    if (c.instagram_access_token && c.instagram_token_expira_en && c.instagram_token_expira_en < pronto) {
+    if (c.instagram_access_token && (!c.instagram_token_expira_en || c.instagram_token_expira_en < pronto)) {
       try {
-        const { access_token, expires_in } = await exchangeInstagramLongLivedToken(c.instagram_access_token);
+        // Antes se usaba el CANJE (ig_exchange_token), que Meta rechaza sobre
+        // un token que ya es largo: ningún token de Instagram se renovó nunca
+        // y cada conexión moría sola a los 60 días. Lo correcto para un token
+        // largo es REFRESCARLO (ig_refresh_token).
+        const { access_token, expires_in } = await refrescarTokenInstagram(c.instagram_access_token);
         await supabase
           .from("meta_conexiones")
           .update({
