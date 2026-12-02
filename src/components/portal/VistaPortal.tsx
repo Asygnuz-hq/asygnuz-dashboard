@@ -20,9 +20,18 @@ import {
   Table,
   WarningCircle,
 } from "@phosphor-icons/react";
-import { ESTADOS_CONTENIDO } from "@/lib/portal/schemas";
+import { ESTADOS_CONTENIDO, ESTADOS_PIEZA, FASES_PIEZA } from "@/lib/portal/schemas";
 import { SeccionAvance, type EstadoAvance } from "./SeccionAvance";
-import { TarjetaSeccion, Chip, ESTADO_LABEL, ESTADO_COLOR } from "@/components/portal/TarjetaSeccion";
+import {
+  TarjetaSeccion,
+  Chip,
+  ESTADO_LABEL,
+  ESTADO_COLOR,
+  ESTADO_PIEZA_LABEL,
+  ESTADO_PIEZA_COLOR,
+  FASE_PIEZA_LABEL,
+  FASE_PIEZA_DESCRIPCION,
+} from "@/components/portal/TarjetaSeccion";
 import { FUENTE_DISPLAY, FUENTE_MONO } from "@/lib/portal/fuente";
 import { SeccionAutomatizacionesPortal } from "./SeccionAutomatizacionesPortal";
 import { ETIQUETA_TIPO_HOJA, type HojaTrabajo, type TipoHoja } from "@/lib/portal/hojasTipos";
@@ -39,6 +48,11 @@ export type PilarVista = { id: string; icono: string; titulo: string; texto: str
 export type EnlaceVista = { id: string; titulo: string; url: string };
 export type ReunionVista = { id: string; titulo: string; fecha: string; notas: string | null };
 export type ArchivoVista = { id: string; nombre: string };
+export type PiezaVista = {
+  id: string;
+  estado: (typeof ESTADOS_PIEZA)[number];
+  fase: (typeof FASES_PIEZA)[number];
+};
 export type ContenidoVista = {
   id: string;
   estado: (typeof ESTADOS_CONTENIDO)[number];
@@ -87,6 +101,8 @@ export function VistaPortal({
   hojas = [],
   hrefParrilla,
   hrefHojas,
+  piezas = [],
+  hrefPiezas,
   onDescargarArchivo,
   avance,
 }: {
@@ -103,6 +119,11 @@ export function VistaPortal({
   hojas?: HojaTrabajo[];
   hrefParrilla: string;
   hrefHojas?: string;
+  // Opcionales: el bloque de piezas solo aparece si quien monta la vista le
+  // pasa a dónde lleva. Así la Vista previa de /portal-admin puede mostrarlo
+  // apuntando a su propia pantalla, sin duplicar el diseño.
+  piezas?: PiezaVista[];
+  hrefPiezas?: string;
   onDescargarArchivo: (archivo: ArchivoVista) => void;
   avance?: EstadoAvance;
 }) {
@@ -691,6 +712,99 @@ export function VistaPortal({
           </div>
         )}
       </TarjetaSeccion>
+
+      {/* Piezas para aprobar — tres fases: historias, fee y pauta */}
+      {hrefPiezas && (
+        <TarjetaSeccion
+          icono={<CheckCircle size={17} weight="light" />}
+          titulo="Piezas para aprobar"
+          subtitulo="Historias, fee y pauta · chulo o equis en cada pieza"
+          acento={acento}
+          accion={
+            <Link
+              href={hrefPiezas}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold hover:underline underline-offset-4"
+              style={{ color: "var(--p-accent-ink)" }}
+            >
+              <span>Revisar piezas</span>
+              <ArrowRight size={13} />
+            </Link>
+          }
+        >
+          {piezas.length === 0 ? (
+            <p className="text-sm" style={{ color: "var(--p-muted)" }}>
+              Todavía no hay piezas para revisar.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-4">
+              {/* Una fila por fase: de un vistazo, cuántas faltan en cada una */}
+              <div className="flex flex-col divide-y -mx-2" style={{ borderColor: "var(--p-border)" }}>
+                {FASES_PIEZA.map((fase) => {
+                  const deLaFase = piezas.filter((pz) => pz.fase === fase);
+                  const porRevisar = deLaFase.filter((pz) => pz.estado === "pendiente").length;
+                  return (
+                    <Link
+                      key={fase}
+                      href={hrefPiezas}
+                      className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium"
+                      style={{ color: "var(--p-ink)" }}
+                    >
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate">{FASE_PIEZA_LABEL[fase]}</span>
+                        <span className="truncate text-xs font-normal" style={{ color: "var(--p-muted)" }}>
+                          {FASE_PIEZA_DESCRIPCION[fase]}
+                        </span>
+                      </span>
+                      {deLaFase.length === 0 ? (
+                        <span className="shrink-0 text-xs" style={{ color: "var(--p-muted)" }}>
+                          —
+                        </span>
+                      ) : porRevisar > 0 ? (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold"
+                          style={{
+                            backgroundColor: "var(--p-accent-bg)",
+                            color: "var(--p-accent-ink)",
+                            borderColor: "var(--p-accent-border)",
+                          }}
+                        >
+                          <WarningCircle size={13} weight="fill" />
+                          {porRevisar} por revisar
+                        </span>
+                      ) : (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold"
+                          style={{ color: "var(--success)" }}
+                        >
+                          <CheckCircle size={13} weight="fill" />
+                          {deLaFase.length} al día
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <div
+                className="flex flex-wrap gap-x-6 gap-y-2.5 border-t pt-4"
+                style={{ borderColor: "var(--p-border)" }}
+              >
+                {ESTADOS_PIEZA.map((estado) => {
+                  const n = piezas.filter((pz) => pz.estado === estado).length;
+                  if (n === 0) return null;
+                  return (
+                    <Chip
+                      key={estado}
+                      label={`${ESTADO_PIEZA_LABEL[estado]} · ${n}`}
+                      color={ESTADO_PIEZA_COLOR[estado]}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </TarjetaSeccion>
+      )}
 
       {/* Automatizaciones de Instagram */}
       <TarjetaSeccion

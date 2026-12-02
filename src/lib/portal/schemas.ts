@@ -143,3 +143,38 @@ export const fuentesAvanceSchema = z.object({
   metaConexiones: z.array(z.string().uuid()).max(20),
   presupuestoMensualPauta: z.number().nonnegative().nullable().optional(),
 });
+
+// --- Piezas para aprobar ---------------------------------------------------
+// El cliente no decide por acá: su chulo/equis va directo a Supabase con RLS
+// y permisos por columna (ver schema-portal-piezas.sql). Estos schemas son
+// para lo que carga y edita el equipo de ASYGNUZ desde /portal-admin.
+
+export const ESTADOS_PIEZA = ["pendiente", "aprobada", "rechazada"] as const;
+export const TIPOS_PIEZA = ["imagen", "video"] as const;
+
+// Las tres fases del flujo de aprobación, en el orden en que se muestran.
+// El orden de este array ES el orden de las pestañas y de los bloques: no se
+// confía en el orden alfabético de Postgres (daría fee, historias, pauta).
+export const FASES_PIEZA = ["historias", "fee", "pauta"] as const;
+
+// La pieza se crea con multipart (el archivo viaja aparte), así que estos
+// campos llegan como texto plano del FormData, no como JSON.
+export const crearPiezaSchema = z.object({
+  fase: z.enum(FASES_PIEZA).default("pauta"),
+  entrega: texto(80).default("Piezas"),
+  titulo: texto(160),
+  formato: textoOpcional(40),
+  nota: textoOpcional(500),
+});
+
+export const actualizarPiezaSchema = z.object({
+  fase: z.enum(FASES_PIEZA).optional(),
+  entrega: textoOpcional(80),
+  titulo: textoOpcional(160),
+  formato: textoOpcional(40),
+  nota: textoOpcional(500),
+  orden: z.number().int().min(0).max(9999).optional(),
+  // Deja al equipo devolver una pieza a "pendiente" después de subir el
+  // ajuste que pidió el cliente.
+  estado: z.enum(ESTADOS_PIEZA).optional(),
+});

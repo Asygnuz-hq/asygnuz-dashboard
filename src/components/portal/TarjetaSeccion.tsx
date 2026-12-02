@@ -103,3 +103,35 @@ export const APROBACION_COLOR: Record<string, string> = {
   aprobado: "#0f766e",
   cambios: "#b45309",
 };
+
+// Estados de las piezas que el cliente aprueba o rechaza. Viven acá y no en
+// cada pantalla para que el portal del cliente, la gestión de ASYGNUZ y la
+// vista previa pinten el mismo color para lo mismo.
+export const ESTADO_PIEZA_LABEL: Record<string, string> = {
+  pendiente: "Por revisar",
+  aprobada: "Aprobada",
+  rechazada: "Rechazada",
+};
+export const ESTADO_PIEZA_COLOR: Record<string, string> = {
+  pendiente: "var(--warning)",
+  aprobada: "var(--success)",
+  rechazada: "var(--danger)",
+};
+
+// Las tres fases del portal. Acá viven los nombres y los iconos para que las
+// tres pantallas (cliente, gestión y vista previa) digan exactamente lo mismo.
+export const FASE_PIEZA_LABEL: Record<string, string> = {
+  historias: "Historias",
+  fee: "Fee",
+  pauta: "Pauta",
+};
+export const FASE_PIEZA_ICONO: Record<string, string> = {
+  historias: "📱",
+  fee: "📆",
+  pauta: "📣",
+};
+export const FASE_PIEZA_DESCRIPCION: Record<string, string> = {
+  historias: "Historias para publicar en el día",
+  fee: "Contenido del plan mensual (feed y reels)",
+  pauta: "Piezas que van a pauta paga",
+};

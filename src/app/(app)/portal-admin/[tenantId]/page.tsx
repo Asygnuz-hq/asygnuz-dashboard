@@ -6,6 +6,7 @@ import {
   ArrowRight,
   CalendarDots,
   ChartBar,
+  CheckCircle,
   Eye,
   FolderSimple,
   Globe,
@@ -535,6 +536,17 @@ export default function GestionarClientePage({ params }: { params: Promise<{ ten
         )}
         <Link href={`/portal-admin/${tenantId}/parrilla`} className="text-sm underline w-fit">
           Gestionar parrilla completa →
+        </Link>
+      </TarjetaSeccion>
+
+      <TarjetaSeccion icono={<CheckCircle size={16} />} titulo="Piezas para aprobar" acento={acento}>
+        <p className="text-sm text-muted">
+          Sube acá las piezas terminadas, repartidas en las tres fases: historias, fee y pauta. El
+          cliente ve cada una en su línea con la vista previa y la marca con chulo o equis desde su
+          portal. Tú puedes devolverla a «por revisar», pero no aprobar por él.
+        </p>
+        <Link href={`/portal-admin/${tenantId}/piezas`} className="text-sm underline w-fit">
+          Gestionar piezas →
         </Link>
       </TarjetaSeccion>
 

@@ -12,6 +12,7 @@ import {
   type ReunionVista,
   type ArchivoVista,
   type ContenidoVista,
+  type PiezaVista,
 } from "@/components/portal/VistaPortal";
 import type { HojaTrabajo } from "@/lib/portal/hojasTipos";
 
@@ -28,11 +29,12 @@ export default function PortalClientePage() {
   const [archivos, setArchivos] = useState<ArchivoConRuta[]>([]);
   const [contenido, setContenido] = useState<ContenidoVista[]>([]);
   const [hojas, setHojas] = useState<HojaTrabajo[]>([]);
+  const [piezas, setPiezas] = useState<PiezaVista[]>([]);
 
   useEffect(() => {
     async function cargar() {
       const supabase = createClient();
-      const [p, pi, e, r, a, c, h] = await Promise.all([
+      const [p, pi, e, r, a, c, h, pz] = await Promise.all([
         supabase.from("portal_proyecto").select("*").maybeSingle(),
         supabase.from("portal_pilares").select("*").order("orden"),
         supabase.from("portal_enlaces").select("*").order("orden"),
@@ -40,6 +42,7 @@ export default function PortalClientePage() {
         supabase.from("portal_archivos").select("*").order("subido_en", { ascending: false }),
         supabase.from("portal_contenido").select("id, estado, aprobacion_cliente").order("orden"),
         supabase.from("portal_hojas").select("*").order("orden"),
+        supabase.from("portal_piezas").select("id, estado, fase").order("orden"),
       ]);
       setProyecto(p.data);
       setPilares(pi.data ?? []);
@@ -48,6 +51,7 @@ export default function PortalClientePage() {
       setArchivos(a.data ?? []);
       setContenido(c.data ?? []);
       setHojas((h.data ?? []) as HojaTrabajo[]);
+      setPiezas((pz.data ?? []) as PiezaVista[]);
       setLoading(false);
     }
     cargar();
@@ -94,6 +98,8 @@ export default function PortalClientePage() {
       hojas={hojas}
       hrefParrilla="/portal/parrilla"
       hrefHojas="/portal/hojas"
+      piezas={piezas}
+      hrefPiezas="/portal/piezas"
       onDescargarArchivo={descargar}
       avance={avance}
     />
