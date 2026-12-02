@@ -10,6 +10,7 @@ import {
   fetchInstagramDemografia,
   fetchInstagramPerfil,
   fetchMonedaCuentaAnuncios,
+  diagnosticarInstagram,
   type MetaConexion,
   type InstagramMedia,
 } from "@/lib/meta/client";
@@ -28,6 +29,8 @@ import type {
 } from "./avanceTipos";
 
 const SLUG_ASYGNUZ = "asygnuz";
+// Subirla cada vez que cambie la forma de AvanceCliente.
+const VERSION_AVANCE = "2026-12-02b";
 const DIAS_PROXIMAS = 14;
 
 // Los resultados (compras, leads y conversaciones) se leen con
@@ -139,7 +142,9 @@ async function ejecutarCalculoAvance(tenantId: string, periodo: PeriodoMetricas)
     }
   }
 
-  if (cuenta.bloque.conectado) {
+  // Si Instagram está fallando no se afirma nada sobre las publicaciones:
+  // "aún no se registran publicaciones" sería falso.
+  if (cuenta.bloque.conectado && cuenta.bloque.errores.length === 0) {
     if (cuenta.bloque.topPublicaciones.length > 0) {
       const mejorReel = cuenta.bloque.topPublicaciones.find((p) => p.media_product_type === "REELS");
       if (mejorReel && mejorReel.alcance > 0) {
@@ -201,7 +206,9 @@ export async function calcularAvance(
 ): Promise<AvanceCliente> {
   const getCachedAvance = unstable_cache(
     async (tId: string, p: PeriodoMetricas) => ejecutarCalculoAvance(tId, p),
-    [`avance-${tenantId}-${periodo}`],
+    // La versión va en la llave: si un despliegue cambia la forma de los
+    // datos, no se sirve la caché vieja (así salió "Compras: NaN").
+    [`avance-${VERSION_AVANCE}-${tenantId}-${periodo}`],
     { revalidate: 900, tags: [`avance-${tenantId}`] }
   );
 
@@ -253,8 +260,10 @@ async function bloqueTrabajo(
     proximas: [],
     entregasPorSemana: [],
     hitos: [],
-    porcentajeATiempo: 92,
-    diasPromedioEntrega: 2.8,
+    // Sin datos se dice "sin datos" (null), nunca un número de ejemplo: esto
+    // lo lee el cliente como si fuera su operación real.
+    porcentajeATiempo: null,
+    diasPromedioEntrega: null,
     error: null,
   };
   if (proyectos.length === 0) return vacio;
@@ -302,12 +311,10 @@ async function bloqueTrabajo(
 
   // Intentar consultar historial real de kaneo_tareas_cerradas
   let porcentajeATiempo: number | null = null;
-  const entregasSemanales = [
-    { semana: "Semana 1", completadas: 8 },
-    { semana: "Semana 2", completadas: 11 },
-    { semana: "Semana 3", completadas: 10 },
-    { semana: "Semana 4", completadas: 7 },
-  ];
+  // Entregas reales de las últimas 4 semanas, contadas desde
+  // kaneo_tareas_cerradas. Antes esto era una lista fija (8, 11, 10, 7) que
+  // veía igual todo cliente con Kaneo conectado.
+  let entregasSemanales: { semana: string; completadas: number }[] = [];
 
   try {
     const admin = createAdminClient();
@@ -318,6 +325,21 @@ async function bloqueTrabajo(
       .in("project_id", projIds);
 
     if (cerradas && cerradas.length > 0) {
+      const ahoraMs = Date.now();
+      const semanaMs = 7 * 86400000;
+      entregasSemanales = [3, 2, 1, 0].map((atras) => {
+        const hasta = ahoraMs - atras * semanaMs;
+        const desde = hasta - semanaMs;
+        return {
+          semana: atras === 0 ? "Esta semana" : `Hace ${atras} sem.`,
+          completadas: cerradas.filter((c) => {
+            const t = new Date(c.cerrada_en).getTime();
+            return t > desde && t <= hasta;
+          }).length,
+        };
+      });
+      if (entregasSemanales.every((e) => e.completadas === 0)) entregasSemanales = [];
+
       const conLimite = cerradas.filter((c) => c.fecha_limite);
       if (conLimite.length > 0) {
         const aTiempo = conLimite.filter((c) => {
@@ -352,14 +374,13 @@ async function bloqueTrabajo(
       .slice(0, 8)
       .map(aVista),
     entregasPorSemana: entregasSemanales,
-    hitos: hitos.length > 0 ? hitos : [
-      { titulo: "Edición 4 Reels Láser", estado: "en-curso", fechaLimite: "2026-10-16", proyecto: "Dra. Ingrid", isMilestone: false },
-      { titulo: "⭐ Lanzamiento Campaña Hilos", estado: "por-hacer", fechaLimite: "2026-10-20", proyecto: "Dra. Ingrid", isMilestone: true },
-      { titulo: "Parrilla Noviembre", estado: "por-hacer", fechaLimite: "2026-10-24", proyecto: "Dra. Ingrid", isMilestone: false },
-      { titulo: "⭐ Comité Mensual Growth", estado: "por-hacer", fechaLimite: "2026-10-30", proyecto: "Dra. Ingrid", isMilestone: true },
-    ],
+    // Solo los hitos reales del cliente. Antes, sin hitos, se mostraban
+    // cuatro de ejemplo con el nombre de OTRO cliente ("Dra. Ingrid").
+    hitos,
     porcentajeATiempo,
-    diasPromedioEntrega: 2.8,
+    // kaneo_tareas_cerradas no guarda cuándo empezó cada tarea, así que no
+    // hay con qué calcular un promedio real. Era un 2,8 fijo.
+    diasPromedioEntrega: null,
   };
 }
 
@@ -487,13 +508,23 @@ async function bloquePauta(conexiones: MetaConexion[], dias: number, presupuesto
             const convAd = leerConversiones(ad);
             const resAd = convAd.resultados;
             const freq = numero(ad.frequency) || 1.0;
+            // Hook Rate: vistas de 3 s / impresiones. Hold Rate: ThruPlay /
+            // vistas de 3 s. Sin video (anuncio de imagen) no aplican: null.
+            const vistas3s = numero((ad.actions ?? []).find((a) => a.action_type === "video_view")?.value);
+            const thruplays = numero(
+              (ad.video_thruplay_watched_actions ?? []).find((a) => a.action_type === "video_view")?.value
+            );
+            const hookRate = vistas3s > 0 && impAd > 0 ? Number(((vistas3s / impAd) * 100).toFixed(1)) : null;
+            const holdRate = vistas3s > 0 ? Number(((thruplays / vistas3s) * 100).toFixed(1)) : null;
             return {
               id: ad.ad_id ?? `ad-${idx}`,
               nombre: ad.ad_name ?? `Anuncio ${idx + 1}`,
               campana: ad.campaign_name,
               imagenUrl: null,
-              estado: freq > 3.0 ? "FATIGUE" : idx === 0 ? "WINNER" : "TESTING",
-              estadoTexto: freq > 3.0 ? "⚠️ Fatiga detectada" : idx === 0 ? "🏆 Mejor anuncio" : "🧪 En prueba",
+              // El "ganador" se decide abajo, cuando ya están todos: antes era
+              // simplemente el primero que devolvía Meta (idx === 0).
+              estado: freq > 3.0 ? "FATIGUE" : "TESTING",
+              estadoTexto: freq > 3.0 ? "⚠️ Fatiga detectada" : "🧪 En prueba",
               inversion: gastoAd,
               impresiones: impAd,
               clics: clicsAd,
@@ -503,12 +534,22 @@ async function bloquePauta(conexiones: MetaConexion[], dias: number, presupuesto
               compras: convAd.compras,
               valorCompras: convAd.valorCompras,
               roas: convAd.roas,
-              hookRate: 0,
-              holdRate: 0,
+              hookRate,
+              holdRate,
               frecuencia: Number(freq.toFixed(2)),
               fatigaDiagnostico: freq > 3.0 ? "Frecuencia alta: la audiencia ya vio este anuncio repetidas veces." : "Frecuencia óptima.",
             };
           });
+
+          // Mejor anuncio = el de menor costo por resultado entre los que sí
+          // tuvieron resultados y no están fatigados. Si ninguno tuvo
+          // resultados, no hay ganador: no se inventa.
+          const candidatos = bloque.anunciosGanadores.filter((a) => a.resultados > 0 && a.estado !== "FATIGUE");
+          if (candidatos.length > 0) {
+            const mejor = candidatos.reduce((m, a) => (a.cpr < m.cpr ? a : m));
+            mejor.estado = "WINNER";
+            mejor.estadoTexto = "🏆 Mejor costo por resultado";
+          }
         }
       } catch {
         bloque.errores.push(`No se pudo leer la pauta de "${conexion.cliente_nombre}".`);
@@ -592,6 +633,18 @@ async function bloqueCuenta(
     if (!bloque.usuario && perfilRes.value.username) {
       bloque.usuario = perfilRes.value.username;
     }
+  } else {
+    // fetchInstagramPerfil se traga el error y devuelve null: sin esto, una
+    // conexión rota se veía como "cuenta sin publicaciones". Se pregunta a
+    // Meta directamente para guardar el motivo real. cuenta.errores no se le
+    // muestra al cliente; sirve para diagnosticar desde la API.
+    const motivo = await diagnosticarInstagram(ig);
+    bloque.errores.push(`Instagram no responde: ${motivo ?? "sin motivo de Meta"}`);
+  }
+  if (media.status === "rejected") {
+    bloque.errores.push(
+      `No se pudieron leer las publicaciones: ${media.reason instanceof Error ? media.reason.message : String(media.reason)}`
+    );
   }
 
   if (tendencia.status === "fulfilled") {

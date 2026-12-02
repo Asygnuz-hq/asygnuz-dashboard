@@ -14,6 +14,8 @@ interface CuadriculaAnunciosProps {
 
 const entero = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat("es-CO", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+// Hook/Hold Rate no aplican a anuncios de imagen: "—", nunca "0,0%".
+const pct = (v: number | null) => (v === null ? "—" : `${decimal.format(v)}%`);
 
 function dinero(valor: number, moneda: string | null = "COP") {
   try {
@@ -171,14 +173,14 @@ export function CuadriculaAnuncios({
                   <div>
                     <div className="flex justify-between text-[10px] text-muted mb-0.5">
                       <span>Hook Rate (3s)</span>
-                      <span className="font-semibold text-foreground">{decimal.format(ad.hookRate)}%</span>
+                      <span className="font-semibold text-foreground">{pct(ad.hookRate)}</span>
                     </div>
                     <div className="w-full bg-border rounded-full h-1.5 overflow-hidden">
                       <div
                         className="h-full rounded-full"
                         style={{
-                          width: `${Math.min(ad.hookRate, 100)}%`,
-                          backgroundColor: ad.hookRate > 30 ? "var(--success)" : "var(--warning)",
+                          width: `${Math.min(ad.hookRate ?? 0, 100)}%`,
+                          backgroundColor: (ad.hookRate ?? 0) > 30 ? "var(--success)" : "var(--warning)",
                         }}
                       />
                     </div>
@@ -187,14 +189,14 @@ export function CuadriculaAnuncios({
                   <div>
                     <div className="flex justify-between text-[10px] text-muted mb-0.5">
                       <span>Hold Rate (Ret.)</span>
-                      <span className="font-semibold text-foreground">{decimal.format(ad.holdRate)}%</span>
+                      <span className="font-semibold text-foreground">{pct(ad.holdRate)}</span>
                     </div>
                     <div className="w-full bg-border rounded-full h-1.5 overflow-hidden">
                       <div
                         className="h-full rounded-full"
                         style={{
-                          width: `${Math.min(ad.holdRate, 100)}%`,
-                          backgroundColor: ad.holdRate > 15 ? "var(--success)" : "var(--muted)",
+                          width: `${Math.min(ad.holdRate ?? 0, 100)}%`,
+                          backgroundColor: (ad.holdRate ?? 0) > 15 ? "var(--success)" : "var(--muted)",
                         }}
                       />
                     </div>
@@ -350,42 +352,46 @@ export function CuadriculaAnuncios({
               <div className="flex flex-col gap-1">
                 <div className="flex justify-between text-xs">
                   <span>Thumbstop / Hook Rate (Primeros 3 seg)</span>
-                  <span className="font-semibold">{decimal.format(anuncioSeleccionado.hookRate)}%</span>
+                  <span className="font-semibold">{pct(anuncioSeleccionado.hookRate)}</span>
                 </div>
                 <div className="w-full bg-border rounded-full h-2 overflow-hidden">
                   <div
                     className="h-full rounded-full"
                     style={{
-                      width: `${Math.min(anuncioSeleccionado.hookRate, 100)}%`,
-                      backgroundColor: anuncioSeleccionado.hookRate >= 30 ? "var(--success)" : "var(--warning)",
+                      width: `${Math.min(anuncioSeleccionado.hookRate ?? 0, 100)}%`,
+                      backgroundColor: (anuncioSeleccionado.hookRate ?? 0) >= 30 ? "var(--success)" : "var(--warning)",
                     }}
                   />
                 </div>
                 <p className="text-[11px] text-muted mt-0.5">
-                  {anuncioSeleccionado.hookRate >= 30
-                    ? "Excelente gancho: más del 30% del público frena el scroll en los primeros 3 segundos."
-                    : "Gancho débil: sugerimos cambiar la miniatura y los primeros 3 segundos del video."}
+                  {anuncioSeleccionado.hookRate === null
+                    ? "No aplica: es un anuncio de imagen o Meta no reportó reproducciones."
+                    : anuncioSeleccionado.hookRate >= 30
+                      ? "Excelente gancho: más del 30% del público frena el scroll en los primeros 3 segundos."
+                      : "Gancho débil: sugerimos cambiar la miniatura y los primeros 3 segundos del video."}
                 </p>
               </div>
 
               <div className="flex flex-col gap-1 pt-2 border-t border-border">
                 <div className="flex justify-between text-xs">
                   <span>Hold Rate (Retención sostenida)</span>
-                  <span className="font-semibold">{decimal.format(anuncioSeleccionado.holdRate)}%</span>
+                  <span className="font-semibold">{pct(anuncioSeleccionado.holdRate)}</span>
                 </div>
                 <div className="w-full bg-border rounded-full h-2 overflow-hidden">
                   <div
                     className="h-full rounded-full"
                     style={{
-                      width: `${Math.min(anuncioSeleccionado.holdRate, 100)}%`,
-                      backgroundColor: anuncioSeleccionado.holdRate >= 15 ? "var(--success)" : "var(--muted)",
+                      width: `${Math.min(anuncioSeleccionado.holdRate ?? 0, 100)}%`,
+                      backgroundColor: (anuncioSeleccionado.holdRate ?? 0) >= 15 ? "var(--success)" : "var(--muted)",
                     }}
                   />
                 </div>
                 <p className="text-[11px] text-muted mt-0.5">
-                  {anuncioSeleccionado.holdRate >= 15
-                    ? "Alta retención: el mensaje mantiene al usuario atento hasta el llamado a la acción."
-                    : "Pérdida de interés a mitad de video: recortar pausas y agilizar la edición."}
+                  {anuncioSeleccionado.holdRate === null
+                    ? "No aplica: es un anuncio de imagen o Meta no reportó reproducciones."
+                    : anuncioSeleccionado.holdRate >= 15
+                      ? "Alta retención: el mensaje mantiene al usuario atento hasta el llamado a la acción."
+                      : "Pérdida de interés a mitad de video: recortar pausas y agilizar la edición."}
                 </p>
               </div>
             </div>

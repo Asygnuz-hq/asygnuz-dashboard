@@ -335,6 +335,35 @@ export async function tokenInstagramDeLargaDuracion(
   };
 }
 
+/**
+ * Por qué una conexión de Instagram no lee nada. Devuelve null si responde
+ * bien, o el mensaje de Meta tal cual (sin el token). Para diagnosticar: las
+ * funciones de lectura se tragan sus errores y dejan la pantalla vacía.
+ */
+export async function diagnosticarInstagram(conexion: MetaConexion): Promise<string | null> {
+  if (!conexion.instagram_access_token) return "la conexión no tiene token de Instagram";
+  if (!conexion.instagram_business_id) return "la conexión no tiene el id de la cuenta de Instagram";
+  try {
+    await graphFetch(
+      "/me",
+      { fields: "id,user_id,username", access_token: conexion.instagram_access_token },
+      GRAPH_INSTAGRAM_URL
+    );
+  } catch (err) {
+    return `token: ${err instanceof Error ? err.message : String(err)}`;
+  }
+  try {
+    await graphFetch(
+      `/${conexion.instagram_business_id}`,
+      { fields: "id,username", access_token: conexion.instagram_access_token },
+      GRAPH_INSTAGRAM_URL
+    );
+  } catch (err) {
+    return `cuenta ${conexion.instagram_business_id}: ${err instanceof Error ? err.message : String(err)}`;
+  }
+  return null;
+}
+
 // Nombre de usuario de la cuenta que autorizó — solo para mostrarlo en el
 // dashboard y confirmar que se conectó la cuenta correcta.
 export async function fetchInstagramUsername(accessToken: string, instagramUserId: string): Promise<string> {
@@ -458,6 +487,7 @@ export type MetaAdInsightRow = {
   action_values?: AccionMeta[];
   purchase_roas?: AccionMeta[];
   video_play_actions?: AccionMeta[];
+  video_thruplay_watched_actions?: AccionMeta[];
   date_start?: string;
   date_stop?: string;
 };
@@ -486,7 +516,9 @@ export async function fetchInsights(
     "purchase_roas",
   ];
   if (opts.level === "ad") {
-    fields.push("ad_id", "ad_name", "video_play_actions");
+    // ThruPlay (15 s o el video completo) para el Hold Rate. Las vistas de
+    // 3 segundos vienen en actions como 'video_view'.
+    fields.push("ad_id", "ad_name", "video_play_actions", "video_thruplay_watched_actions");
   }
 
   const params: Record<string, string> = {

@@ -89,8 +89,10 @@ export type AnuncioGanador = {
   compras: number;
   valorCompras: number;
   roas: number | null;
-  hookRate: number; // % visualización >3s
-  holdRate: number; // % retención continua
+  // null = no aplica (anuncio de imagen) o Meta no reportó reproducciones.
+  // Antes eran 0 fijos y se pintaban como "0,0%" en todos los anuncios.
+  hookRate: number | null; // % de impresiones que vieron 3 s del video
+  holdRate: number | null; // % de esas que llegaron a ThruPlay
   frecuencia: number;
   fatigaDiagnostico: string;
   audiencia?: string;

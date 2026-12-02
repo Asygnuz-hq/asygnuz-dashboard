@@ -166,8 +166,8 @@ export function PanelAvanceMetricas({
           acento={acento}
           nota={
             pauta.conectado && pauta.campanas.length > 0
-              ? pauta.compras > 0
-                ? `ROAS ${formatoRoas(pauta.roas)} · ${entero.format(pauta.compras)} ventas atribuidas`
+              ? (pauta.compras ?? 0) > 0
+                ? `ROAS ${formatoRoas(pauta.roas)} · ${entero.format(pauta.compras ?? 0)} ventas atribuidas`
                 : `${entero.format(pauta.resultados)} resultados (compras, leads y conversaciones)`
               : pauta.conectado
                 ? "Sin campañas en el periodo"
@@ -189,7 +189,7 @@ export function PanelAvanceMetricas({
           etiqueta="Entregas de Proyecto"
           valor={trabajo.conectado ? entero.format(trabajo.hechas) : "—"}
           acento={acento}
-          nota={trabajo.conectado ? `${trabajo.enCurso + trabajo.enRevision} tareas en producción` : "Kaneo activo"}
+          nota={trabajo.conectado ? `${trabajo.enCurso + trabajo.enRevision} tareas en producción` : "Kaneo sin conectar"}
           benchmark={`${trabajo.porcentajeAvance}% de progreso global`}
         />
       </div>
@@ -545,10 +545,10 @@ export function PanelAvanceMetricas({
                 <div className="glass rounded-2xl p-4 flex flex-col gap-1">
                   <p className="text-xs uppercase tracking-wider text-muted font-bold">ROAS atribuido por Meta</p>
                   <p className="text-2xl font-bold" style={{ fontFamily: FUENTE_DISPLAY, color: acento }}>
-                    {pauta.compras > 0 ? formatoRoas(pauta.roas) : "—"}
+                    {(pauta.compras ?? 0) > 0 ? formatoRoas(pauta.roas) : "—"}
                   </p>
                   <p className="text-[11px] text-muted leading-tight">
-                    {pauta.compras > 0
+                    {(pauta.compras ?? 0) > 0
                       ? `Por cada ${dinero(1000, pauta.moneda)} invertidos volvieron ${dinero(1000 * (pauta.roas ?? 0), pauta.moneda)} en ventas.`
                       : "Meta todavía no atribuye ventas a la pauta en este periodo."}
                   </p>
@@ -556,14 +556,14 @@ export function PanelAvanceMetricas({
                 <div className="glass rounded-2xl p-4 flex flex-col gap-1">
                   <p className="text-xs uppercase tracking-wider text-muted font-bold">Compras atribuidas</p>
                   <p className="text-2xl font-bold" style={{ fontFamily: FUENTE_DISPLAY }}>
-                    {entero.format(pauta.compras)}
+                    {entero.format(pauta.compras ?? 0)}
                   </p>
                   <p className="text-[11px] text-muted leading-tight">Ventas que Meta ata a un clic o vista de anuncio.</p>
                 </div>
                 <div className="glass rounded-2xl p-4 flex flex-col gap-1">
                   <p className="text-xs uppercase tracking-wider text-muted font-bold">Valor de las compras</p>
                   <p className="text-2xl font-bold" style={{ fontFamily: FUENTE_DISPLAY }}>
-                    {pauta.compras > 0 ? dinero(pauta.valorCompras, pauta.moneda) : "—"}
+                    {(pauta.compras ?? 0) > 0 ? dinero(pauta.valorCompras ?? 0, pauta.moneda) : "—"}
                   </p>
                   <p className="text-[11px] text-muted leading-tight">En la moneda de la cuenta de anuncios.</p>
                 </div>
