@@ -109,6 +109,32 @@ async function graphFetch<T>(
   return body as T;
 }
 
+// Igual que graphFetch pero por POST con el cuerpo form-urlencoded. Se usa
+// como reintento cuando Meta rechaza un GET con "Unsupported request".
+async function graphPostForm<T>(path: string, params: Record<string, string>, base: string): Promise<T> {
+  const body = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v === undefined || v === null || v === "" || v === "undefined" || v === "null") {
+      throw new Error(`Graph API POST ${path} -> falta el parámetro "${k}" (llegó vacío)`);
+    }
+    body.set(k, v);
+  });
+  const res = await fetch(`${base}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body,
+    cache: "no-store",
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const mensaje = data?.error?.message ?? `HTTP ${res.status}`;
+    const codigo = data?.error?.code ? ` [código ${data.error.code}]` : "";
+    const traza = data?.error?.fbtrace_id ? ` (fbtrace ${data.error.fbtrace_id})` : "";
+    throw new Error(`Graph API POST ${path} -> ${mensaje}${codigo}${traza}`);
+  }
+  return data as T;
+}
+
 export async function exchangeCodeForToken(code: string): Promise<string> {
   const appId = env("META_APP_ID");
   const appSecret = env("META_APP_SECRET");
@@ -260,34 +286,38 @@ export async function exchangeInstagramLongLivedToken(
   shortLivedToken: string
 ): Promise<{ access_token: string; expires_in?: number }> {
   const appSecret = env("META_INSTAGRAM_APP_SECRET");
-  return graphFetch(
-    "/access_token",
-    { grant_type: "ig_exchange_token", client_secret: appSecret, access_token: shortLivedToken },
-    // Este endpoint va sin versión: con /v21.0/access_token Meta responde
-    // "Unsupported request - method type: get".
-    "https://graph.instagram.com"
-  );
+  const params = { grant_type: "ig_exchange_token", client_secret: appSecret, access_token: shortLivedToken };
+  try {
+    // La documentación de Meta dice GET y sin versión.
+    return await graphFetch("/access_token", params, "https://graph.instagram.com");
+  } catch (err) {
+    const motivo = err instanceof Error ? err.message : String(err);
+    if (!esRechazoDelMetodo(motivo)) throw err;
+    // Con un token corto y válido Meta contesta "Unsupported request -
+    // method type: get" (visto en producción el 2 de diciembre), aunque el
+    // mismo endpoint acepta GET y POST con un token inválido (responde 190).
+    // Se reintenta por POST antes de rendirse.
+    return graphPostForm("/access_token", params, "https://graph.instagram.com");
+  }
 }
 
-// Vida de un token largo de Instagram según Meta: 60 días (5.184.000 s).
-export const VIDA_TOKEN_INSTAGRAM_SEG = 60 * 86400;
+// Vida del token CORTO de Instagram: 1 hora. Comprobado en producción el 2 de
+// diciembre: el token de One Star, guardado sin canje, venció a la hora exacta.
+export const VIDA_TOKEN_CORTO_INSTAGRAM_SEG = 3600;
 
 /**
- * Meta contesta "Unsupported request - method type: get" (código 100) cuando
- * se pide canjear por uno de 60 días un token que YA es de 60 días. Con un
- * token inválido el mismo endpoint contesta 190, así que el 100 no habla de la
- * forma de la llamada sino del token: ya es largo.
+ * Meta rechazó la llamada por el método ("Unsupported request - method type:
+ * get", código 100). Con un token inválido el mismo endpoint contesta 190, así
+ * que no es que el endpoint no exista.
  */
-export function esCanjeSobreTokenLargo(mensaje: string): boolean {
+export function esRechazoDelMetodo(mensaje: string): boolean {
   return /unsupported request/i.test(mensaje) || /\[código 100\]/.test(mensaje);
 }
 
 /**
- * Renueva un token largo de Instagram por otros 60 días. Es el camino que
- * documenta Meta para los tokens largos: ig_refresh_token, no ig_exchange_token
- * (el canje es solo para pasar de corto a largo). Meta exige que el token
- * tenga al menos 24 horas; antes de eso responde error, y no pasa nada: el
- * cron lo vuelve a intentar al otro día.
+ * Renueva un token LARGO de Instagram por otros 60 días: ig_refresh_token, que
+ * es lo que documenta Meta para tokens largos (el canje es solo de corto a
+ * largo). Meta exige que tenga al menos 24 horas.
  */
 export async function refrescarTokenInstagram(
   tokenLargo: string
@@ -299,39 +329,34 @@ export async function refrescarTokenInstagram(
   );
 }
 
-// El token que se guarda al conectar Instagram, con su vencimiento real.
+// El token que se guarda al conectar Instagram, con su vencimiento REAL.
 //
-// Hoy Instagram entrega YA un token de 60 días en el intercambio del código
-// (no el de 1 hora que todavía describe la documentación): el canje lo
-// rechaza con código 100 y el refresco también, porque el token es largo pero
-// tiene menos de 24 horas. Antes eso quedaba como un aviso rojo y el token se
-// guardaba SIN fecha de vencimiento, así que el cron nunca lo renovaba y la
-// conexión moría sola a los 60 días.
-//
-// Ahora: si Meta rechaza el canje por ser un token largo y el token sirve para
-// leer la cuenta, se guarda con sus 60 días y el cron lo refresca a tiempo.
+// Si Meta entrega el token de 60 días, se guarda con su expires_in. Si no, se
+// guarda el corto con su vida real (1 hora) y un aviso que lo dice claro: así
+// nadie cree que la conexión quedó lista cuando se va a caer en una hora.
+// (El 2 de diciembre se guardó un corto sin fecha y el portal de One Star se
+// quedó vacío a la hora sin que nada lo avisara.)
 export async function tokenInstagramDeLargaDuracion(
   tokenInicial: string
 ): Promise<{ access_token: string; expires_in?: number; aviso?: string }> {
+  // Solo el tipo de token (IGAA = Instagram Login, EAA = Facebook), nunca el
+  // token: ayuda a saber qué producto de Meta lo emitió.
+  const tipo = tokenInicial.slice(0, 4);
   try {
     const largo = await exchangeInstagramLongLivedToken(tokenInicial);
     if (largo?.access_token) return largo;
   } catch (errCanje) {
     const motivo = errCanje instanceof Error ? errCanje.message : "error desconocido";
-    if (esCanjeSobreTokenLargo(motivo)) {
-      const sirve = await fetchInstagramMe(tokenInicial)
-        .then(() => true)
-        .catch(() => false);
-      if (sirve) return { access_token: tokenInicial, expires_in: VIDA_TOKEN_INSTAGRAM_SEG };
-    }
     return {
       access_token: tokenInicial,
-      aviso: `Instagram quedó conectado, pero Meta no entregó el token de 60 días: ${motivo}`,
+      expires_in: VIDA_TOKEN_CORTO_INSTAGRAM_SEG,
+      aviso: `Instagram quedó conectado SOLO POR 1 HORA: Meta no entregó el token de 60 días (token tipo ${tipo}). ${motivo}`,
     };
   }
   return {
     access_token: tokenInicial,
-    aviso: "Instagram quedó conectado con el token original: Meta respondió sin access_token.",
+    expires_in: VIDA_TOKEN_CORTO_INSTAGRAM_SEG,
+    aviso: `Instagram quedó conectado SOLO POR 1 HORA: Meta respondió el canje sin access_token (token tipo ${tipo}).`,
   };
 }
 
