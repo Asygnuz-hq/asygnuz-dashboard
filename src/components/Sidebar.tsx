@@ -194,21 +194,15 @@ function indiceActivo(secciones: { visibles: NavItem[] }[], pathname: string): n
   return mejor;
 }
 
-export function Sidebar() {
+// Secciones visibles según módulo, flags del tenant y permisos — las
+// comparten el menú de escritorio y el cajón del celular.
+function useSeccionesMenu() {
   const pathname = usePathname();
-  const router = useRouter();
   const isEmergencia = useIsEmergencia();
   const { moduloActivo } = useModuloActivo();
   const tenant = useTenantActual();
   const modulos = useTenantModulos();
   const gestionaPortales = useGestionaPortales();
-
-  const [expandido, setExpandido] = useState(EXPANDIDO_POR_DEFECTO);
-  const [popover, setPopover] = useState<number | null>(null);
-  const [popoverTop, setPopoverTop] = useState(0);
-  const [notchY, setNotchY] = useState(0);
-  const asideRef = useRef<HTMLElement>(null);
-  const botonesRef = useRef<(HTMLElement | null)[]>([]);
 
   // El usuario externo del caso del terremoto solo ve su propia sección —
   // el resto del negocio de ASYGNUZ no le pertenece ni le interesa. Para
@@ -230,6 +224,19 @@ export function Sidebar() {
     .filter((s) => s.visibles.length > 0);
 
   const activa = indiceActivo(secciones, pathname);
+  return { pathname, tenant, secciones, activa };
+}
+
+export function Sidebar() {
+  const router = useRouter();
+  const { pathname, tenant, secciones, activa } = useSeccionesMenu();
+
+  const [expandido, setExpandido] = useState(EXPANDIDO_POR_DEFECTO);
+  const [popover, setPopover] = useState<number | null>(null);
+  const [popoverTop, setPopoverTop] = useState(0);
+  const [notchY, setNotchY] = useState(0);
+  const asideRef = useRef<HTMLElement>(null);
+  const botonesRef = useRef<(HTMLElement | null)[]>([]);
 
   useEffect(() => {
     try {
@@ -308,7 +315,7 @@ export function Sidebar() {
 
   if (expandido) {
     return (
-      <nav className="print:hidden glass w-64 shrink-0 m-4 rounded-2xl p-4 flex flex-col gap-6 overflow-y-auto">
+      <nav className="print:hidden glass w-64 shrink-0 m-4 rounded-2xl p-4 hidden md:flex flex-col gap-6 overflow-y-auto">
         <div className="px-2 py-1 flex items-start justify-between gap-2">
           <div>{logoBlock}</div>
           <button
@@ -355,7 +362,7 @@ export function Sidebar() {
   return (
     <aside
       ref={asideRef}
-      className={`print:hidden riel m-4 ${activa < 0 ? "riel-sin-ola" : ""}`}
+      className={`print:hidden riel m-4 hidden md:block ${activa < 0 ? "riel-sin-ola" : ""}`}
       style={{ "--notch-y": `${notchY}px` } as React.CSSProperties}
     >
       <div className="riel-fondo glass" aria-hidden />
@@ -459,5 +466,110 @@ export function Sidebar() {
         </div>
       )}
     </aside>
+  );
+}
+
+// Celular: el menú lateral no cabe al lado del contenido (lo aplastaba a un
+// tercio de pantalla). Debajo de md se esconde y se abre como cajón encima
+// del contenido desde el botón ☰ del header.
+export function MenuMovil() {
+  const { pathname, tenant, secciones } = useSeccionesMenu();
+  const [abierto, setAbierto] = useState(false);
+
+  // Al navegar, el cajón se cierra solo.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAbierto(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAbierto(false);
+    };
+    const overflowPrevio = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", alTeclear);
+    return () => {
+      document.body.style.overflow = overflowPrevio;
+      document.removeEventListener("keydown", alTeclear);
+    };
+  }, [abierto]);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setAbierto(true)}
+        aria-label="Abrir el menú"
+        aria-expanded={abierto}
+        className="md:hidden print:hidden shrink-0 rounded-lg border border-border bg-surface-alt p-2 text-foreground/80 hover:text-foreground"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
+      </button>
+
+      {abierto && (
+        <div className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menú principal">
+          <button
+            type="button"
+            aria-label="Cerrar el menú"
+            onClick={() => setAbierto(false)}
+            className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+          />
+          <nav className="menu-movil glass absolute left-3 top-3 bottom-3 w-[min(18rem,calc(100vw-3rem))] rounded-2xl p-4 flex flex-col gap-6 overflow-y-auto">
+            <div className="px-2 py-1 flex items-start justify-between gap-2">
+              <div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={tenant?.logoUrl || "/logo.png"}
+                  alt={tenant?.nombre ?? "Asygnuz"}
+                  className="h-7 w-auto"
+                  style={tenant?.logoUrl ? undefined : { filter: "var(--logo-filter)" }}
+                />
+                <p className="text-xs text-muted mt-1">{tenant?.nombre ?? "Dashboard"}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAbierto(false)}
+                aria-label="Cerrar el menú"
+                className="nav-item shrink-0 rounded-lg border border-transparent p-1.5 text-muted hover:text-foreground"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+              </button>
+            </div>
+
+            {secciones.map((section, i) => (
+              <div key={i} className="flex flex-col gap-1">
+                {section.title && (
+                  <p className="px-2 text-xs uppercase tracking-wide text-muted mb-1 flex items-center gap-1.5">
+                    <section.Icono />
+                    {section.title}
+                  </p>
+                )}
+                {section.visibles.map((item) => {
+                  const active = pathname === item.href;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setAbierto(false)}
+                      className={`nav-item rounded-lg border border-transparent px-2.5 py-2 text-sm ${
+                        active ? "nav-item-active text-foreground font-medium" : "text-foreground/80"
+                      }`}
+                    >
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+        </div>
+      )}
+    </>
   );
 }

@@ -81,7 +81,7 @@ export default function ReportePage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-4 gap-4 print:grid-cols-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 print:grid-cols-4">
             {[
               ["Tareas activas", metricas.totalActivas],
               ["Avance global", `${((metricas.totalCompletadas / Math.max(metricas.totalTareas, 1)) * 100).toFixed(0)}%`],

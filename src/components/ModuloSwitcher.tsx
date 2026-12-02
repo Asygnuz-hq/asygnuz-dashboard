@@ -23,7 +23,10 @@ export function ModuloSwitcher() {
   if (visibles.length <= 1) return null;
 
   return (
-    <div className="flex items-center gap-1 rounded-md border border-border bg-surface-alt p-1 print:hidden">
+    // En celular baja a su propia fila (order-last + w-full) y se desliza de
+    // lado en vez de salirse de la pantalla.
+    <div className="order-last md:order-none w-full md:w-auto overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden print:hidden">
+    <div className="flex w-max items-center gap-1 rounded-md border border-border bg-surface-alt p-1">
       {visibles.map((m) => (
         <button
           key={m.key}
@@ -42,6 +45,7 @@ export function ModuloSwitcher() {
           {m.label}
         </button>
       ))}
+    </div>
     </div>
   );
 }

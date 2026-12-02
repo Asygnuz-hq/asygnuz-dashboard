@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { Sidebar } from "@/components/Sidebar";
+import { MenuMovil, Sidebar } from "@/components/Sidebar";
 import { LogoutButton } from "@/components/LogoutButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { GlobalSearch } from "@/components/GlobalSearch";
@@ -97,12 +97,13 @@ export default async function AppLayout({
           <IdleLogout />
           <Sidebar />
           <div className="flex-1 flex flex-col min-w-0">
-            <header className="print:hidden sticky top-0 z-30 flex items-center justify-between bg-background/40 backdrop-blur-md px-6 py-3 gap-4">
-              <span className="text-sm text-muted shrink-0">
+            <header className="print:hidden sticky top-0 z-30 flex flex-wrap md:flex-nowrap items-center justify-between bg-background/40 backdrop-blur-md px-4 md:px-6 py-3 gap-x-3 gap-y-2 md:gap-4">
+              <MenuMovil />
+              <span className="hidden md:inline text-sm text-muted shrink-0">
                 {user?.user_metadata?.full_name ?? user?.email}
               </span>
               <ModuloSwitcher />
-              <div className="flex-1 max-w-xl">
+              <div className="flex-1 min-w-0 max-w-xl">
                 <GlobalSearch />
               </div>
               <div className="flex items-center gap-3 shrink-0">
@@ -110,7 +111,7 @@ export default async function AppLayout({
                 <LogoutButton />
               </div>
             </header>
-            <main className="flex-1 p-6 overflow-x-auto">{children}</main>
+            <main className="flex-1 p-4 md:p-6 overflow-x-auto">{children}</main>
           </div>
         </div>
       </ModuloActivoProvider>

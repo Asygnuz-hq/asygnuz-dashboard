@@ -194,7 +194,7 @@ export default function CuentasPage() {
       {hayRendimientos && (
         <Reveal className="glass glass-hover rounded-2xl p-4 max-w-xl">
           <p className="text-sm font-medium mb-3">Rendimientos acumulados</p>
-          <div className="grid grid-cols-3 gap-4 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
             {MONEDAS_CUENTA.map((moneda) => (
               <div key={moneda}>
                 <p className="text-xs text-muted">{moneda}</p>

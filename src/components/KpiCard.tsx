@@ -63,10 +63,10 @@ export function KpiCard({
   return (
     <div
       ref={ref}
-      className={`rounded-2xl border p-4 flex flex-col gap-1 ${visible ? "rise-in" : "opacity-0"} ${accentClassName ?? "glass glass-hover"}`}
+      className={`min-w-0 rounded-2xl border p-4 flex flex-col gap-1 ${visible ? "rise-in" : "opacity-0"} ${accentClassName ?? "glass glass-hover"}`}
     >
       <p className="text-xs uppercase tracking-wide text-muted">{label}</p>
-      <p className="font-display text-2xl font-semibold text-foreground tabular-nums">{mostrar}</p>
+      <p className="font-display text-xl sm:text-2xl font-semibold text-foreground tabular-nums break-words">{mostrar}</p>
       {delta && Number.isFinite(delta.pct) && (
         <p className={`text-xs ${isGood ? "text-accent-bright" : "text-danger"}`}>
           {isUp ? "▲" : "▼"} {Math.abs(delta.pct * 100).toFixed(1)}% vs. mes anterior
