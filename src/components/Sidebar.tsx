@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
+import { createPortal } from "react-dom";
 import { useIsEmergencia } from "@/lib/useIsEmergencia";
 import { useModuloActivo, type Modulo } from "@/lib/ModuloActivoContext";
 import { useTenantActual } from "@/lib/useTenantActual";
@@ -510,8 +511,11 @@ export function MenuMovil() {
         </svg>
       </button>
 
-      {abierto && (
-        <div className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menú principal">
+      {/* Portal al <body>: el header tiene backdrop-blur, y un backdrop-filter
+          vuelve al header el contenedor de cualquier hijo `fixed` — el cajón
+          quedaba encerrado en los ~60px del header y no se veía. */}
+      {abierto && createPortal(
+        <div className="md:hidden fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Menú principal">
           <button
             type="button"
             aria-label="Cerrar el menú"
@@ -568,7 +572,8 @@ export function MenuMovil() {
               </div>
             ))}
           </nav>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );
