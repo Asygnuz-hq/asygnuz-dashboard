@@ -9,6 +9,7 @@ import {
   FASE_PIEZA_LABEL,
   FASE_PIEZA_ICONO,
   FASE_PIEZA_DESCRIPCION,
+  DESTINO_PIEZA_LABEL,
 } from "@/components/portal/TarjetaSeccion";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
 import { ESTADOS_PIEZA, FASES_PIEZA } from "@/lib/portal/schemas";
@@ -26,6 +27,7 @@ type Pieza = {
   formato: string | null;
   nota: string | null;
   estado: EstadoPieza;
+  destinos: string[] | null;
   comentario_cliente: string | null;
   decidido_en: string | null;
 };
@@ -353,6 +355,19 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                         </div>
                         <p className="text-sm font-medium break-words">{p.titulo}</p>
                         {p.nota && <p className="text-xs text-warning">{p.nota}</p>}
+                        {(p.destinos ?? []).length > 0 && (
+                          <p className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="text-muted">Aprobada para:</span>
+                            {(p.destinos ?? []).map((d) => (
+                              <span
+                                key={d}
+                                className="rounded-full border border-success px-2 py-0.5 text-[11px] font-semibold text-success"
+                              >
+                                {DESTINO_PIEZA_LABEL[d] ?? d}
+                              </span>
+                            ))}
+                          </p>
+                        )}
                         {p.comentario_cliente && (
                           <p className="whitespace-pre-wrap rounded-lg bg-surface-alt px-2.5 py-2 text-xs">
                             <span className="font-semibold">Pidió cambiar: </span>

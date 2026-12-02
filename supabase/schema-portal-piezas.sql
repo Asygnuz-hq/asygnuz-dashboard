@@ -66,6 +66,16 @@ alter table portal_piezas add constraint portal_piezas_fase_valida
 drop index if exists portal_piezas_tenant_idx;
 create index if not exists portal_piezas_tenant_idx on portal_piezas (tenant_id, fase, entrega, orden);
 
+-- Destinos: PARA DÓNDE aprueba el cliente cada pieza. Los elige él, puede
+-- marcar varios (una misma foto sirve para historia y para pauta) y por eso
+-- es un arreglo y no una columna de texto. 'fase' sigue siendo de nosotros:
+-- dónde la entregamos. Son cosas distintas y por eso conviven.
+alter table portal_piezas add column if not exists destinos text[] not null default '{}';
+
+alter table portal_piezas drop constraint if exists portal_piezas_destinos_validos;
+alter table portal_piezas add constraint portal_piezas_destinos_validos
+  check (destinos <@ array['reel', 'historia', 'pauta']::text[]);
+
 -- El comentario del cliente entra por RLS sin pasar por zod, así que el
 -- límite de tamaño lo pone la base.
 alter table portal_piezas drop constraint if exists portal_piezas_comentario_largo;
@@ -97,6 +107,10 @@ begin
       new.decidido_por := auth.uid();
       new.decidido_en := now();
     end if;
+  elsif new.destinos is distinct from old.destinos then
+    -- Cambiar a dónde va una pieza también es una decisión del cliente.
+    new.decidido_por := coalesce(old.decidido_por, auth.uid());
+    new.decidido_en := now();
   elsif new.comentario_cliente is distinct from old.comentario_cliente then
     -- Editar la nota de rechazo también cuenta como actividad del cliente.
     new.decidido_por := coalesce(old.decidido_por, auth.uid());
@@ -139,7 +153,7 @@ create policy "mfa_requerido" on portal_piezas
 -- también el título o el archivo de su propia pieza.
 revoke all on portal_piezas from anon, authenticated;
 grant select on portal_piezas to authenticated;
-grant update (estado, comentario_cliente) on portal_piezas to authenticated;
+grant update (estado, comentario_cliente, destinos) on portal_piezas to authenticated;
 -- anon se queda sin nada: no hay policy para él, pero tampoco privilegio.
 
 -- =========================================================================
@@ -150,6 +164,7 @@ grant update (estado, comentario_cliente) on portal_piezas to authenticated;
 --   select column_name from information_schema.column_privileges
 --   where table_name = 'portal_piezas' and grantee = 'authenticated'
 --     and privilege_type = 'UPDATE';
+--   (debe devolver exactamente: estado, comentario_cliente, destinos)
 --
 -- Policies:
 --   select policyname, cmd from pg_policies where tablename = 'portal_piezas';

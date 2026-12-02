@@ -157,6 +157,10 @@ export const TIPOS_PIEZA = ["imagen", "video"] as const;
 // confía en el orden alfabético de Postgres (daría fee, historias, pauta).
 export const FASES_PIEZA = ["historias", "fee", "pauta"] as const;
 
+// Para dónde aprueba el cliente una pieza. Puede marcar varios: la misma foto
+// sirve para historia y para pauta. Es decisión suya, no nuestra.
+export const DESTINOS_PIEZA = ["reel", "historia", "pauta"] as const;
+
 // La pieza se crea con multipart (el archivo viaja aparte), así que estos
 // campos llegan como texto plano del FormData, no como JSON.
 export const crearPiezaSchema = z.object({
@@ -174,6 +178,7 @@ export const actualizarPiezaSchema = z.object({
   formato: textoOpcional(40),
   nota: textoOpcional(500),
   orden: z.number().int().min(0).max(9999).optional(),
+  destinos: z.array(z.enum(DESTINOS_PIEZA)).max(3).optional(),
   // Deja al equipo devolver una pieza a "pendiente" después de subir el
   // ajuste que pidió el cliente.
   estado: z.enum(ESTADOS_PIEZA).optional(),

@@ -130,6 +130,18 @@ export const FASE_PIEZA_ICONO: Record<string, string> = {
   fee: "📆",
   pauta: "📣",
 };
+// Destinos: para dónde aprueba el cliente la pieza.
+export const DESTINO_PIEZA_LABEL: Record<string, string> = {
+  reel: "Reel",
+  historia: "Historia",
+  pauta: "Pauta",
+};
+export const DESTINO_PIEZA_ICONO: Record<string, string> = {
+  reel: "▶",
+  historia: "◐",
+  pauta: "◆",
+};
+
 export const FASE_PIEZA_DESCRIPCION: Record<string, string> = {
   historias: "Historias para publicar en el día",
   fee: "Contenido del plan mensual (feed y reels)",
