@@ -3,7 +3,7 @@ import { bloqueoMfa } from "@/lib/api/mfa";
 import { validarState } from "@/lib/metaState";
 import {
   exchangeInstagramCode,
-  exchangeInstagramLongLivedToken,
+  tokenInstagramDeLargaDuracion,
   fetchInstagramUsername,
   fetchInstagramMe,
   fechaExpiracion,
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
 
   try {
     const { accessToken: tokenCorto, instagramUserId: idDelCodigo } = await exchangeInstagramCode(code);
-    const { access_token, expires_in } = await exchangeInstagramLongLivedToken(tokenCorto);
+    const { access_token, expires_in, aviso } = await tokenInstagramDeLargaDuracion(tokenCorto);
     // El ID bueno sale de /me (string exacto); el del intercambio queda de respaldo.
     const me = await fetchInstagramMe(access_token).catch(() => null);
     const instagramUserId = me?.id ?? idDelCodigo;
@@ -88,6 +88,7 @@ export async function GET(request: Request) {
     // métricas siguen funcionando y solo se avisa (la Bandeja no recibirá
     // comentarios ni DMs hasta reconectar).
     let destino = `/metricas/clientes?conectado=${encodeURIComponent(clienteNombre)}`;
+    if (aviso) destino += `&error=${encodeURIComponent(aviso)}`;
     try {
       await suscribirInstagramAAvisos(access_token);
     } catch (errSub) {

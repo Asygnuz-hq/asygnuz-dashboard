@@ -94,7 +94,11 @@ async function graphFetch<T>(
   const body = await res.json();
   if (!res.ok) {
     const mensaje = body?.error?.message ?? `HTTP ${res.status}`;
-    throw new Error(`Graph API ${path} -> ${mensaje}`);
+    // El código y el fbtrace_id son lo único que sirve para rastrear un
+    // error con Meta: sin ellos el mensaje suelto no se puede investigar.
+    const codigo = body?.error?.code ? ` [código ${body.error.code}]` : "";
+    const traza = body?.error?.fbtrace_id ? ` (fbtrace ${body.error.fbtrace_id})` : "";
+    throw new Error(`Graph API ${path} -> ${mensaje}${codigo}${traza}`);
   }
   return body as T;
 }
@@ -257,6 +261,47 @@ export async function exchangeInstagramLongLivedToken(
     // "Unsupported request - method type: get".
     "https://graph.instagram.com"
   );
+}
+
+// El canje a 60 días NO puede tumbar la conexión entera.
+//
+// Meta responde "Unsupported request - method type: get" a /access_token con
+// ig_exchange_token cuando el token que se le manda YA es de larga duración —
+// el endpoint existe y acepta GET (comprobado contra Meta con un token
+// inválido: contesta 190, no 100), así que el rechazo es por el token, no por
+// la forma de la llamada. En ese caso el camino correcto es ig_refresh_token.
+//
+// Si ninguno de los dos funciona, nos quedamos con el token que ya tenemos y
+// se avisa: una cuenta conectada con un aviso sirve; una pantalla de error
+// que no guarda nada, no.
+export async function tokenInstagramDeLargaDuracion(
+  tokenCorto: string
+): Promise<{ access_token: string; expires_in?: number; aviso?: string }> {
+  try {
+    const largo = await exchangeInstagramLongLivedToken(tokenCorto);
+    if (largo?.access_token) return largo;
+  } catch (errCanje) {
+    try {
+      const refrescado = await graphFetch<{ access_token: string; expires_in?: number }>(
+        "/refresh_access_token",
+        { grant_type: "ig_refresh_token", access_token: tokenCorto },
+        "https://graph.instagram.com"
+      );
+      if (refrescado?.access_token) return refrescado;
+    } catch {
+      // Se cae al respaldo de abajo con el motivo del primer intento, que es
+      // el que de verdad explica qué pasó.
+    }
+    const motivo = errCanje instanceof Error ? errCanje.message : "error desconocido";
+    return {
+      access_token: tokenCorto,
+      aviso: `Instagram quedó conectado, pero Meta no entregó el token de 60 días: ${motivo}`,
+    };
+  }
+  return {
+    access_token: tokenCorto,
+    aviso: "Instagram quedó conectado con el token original: Meta respondió sin access_token.",
+  };
 }
 
 // Nombre de usuario de la cuenta que autorizó — solo para mostrarlo en el
