@@ -158,8 +158,9 @@ export const TIPOS_PIEZA = ["imagen", "video"] as const;
 export const FASES_PIEZA = ["historias", "fee", "pauta"] as const;
 
 // Para dónde aprueba el cliente una pieza. Puede marcar varios: la misma foto
-// sirve para historia y para pauta. Es decisión suya, no nuestra.
-export const DESTINOS_PIEZA = ["reel", "historia", "pauta"] as const;
+// sirve para feed, historia y pauta. Es decisión suya, no nuestra.
+// 2026-12-03: "reel" pasó a ser "feed" (ver schema-portal-piezas.sql).
+export const DESTINOS_PIEZA = ["feed", "historia", "pauta"] as const;
 
 // La pieza se crea con multipart (el archivo viaja aparte), así que estos
 // campos llegan como texto plano del FormData, no como JSON.
@@ -168,6 +169,7 @@ export const crearPiezaSchema = z.object({
   entrega: texto(80).default("Piezas"),
   titulo: texto(160),
   formato: textoOpcional(40),
+  // El comentario del equipo para el cliente sobre esa pieza.
   nota: textoOpcional(500),
 });
 

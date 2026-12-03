@@ -165,7 +165,7 @@ export default function PiezasClientePage() {
   }, [piezas]);
 
   const conteoDestino = useMemo(() => {
-    const c: Record<string, number> = { reel: 0, historia: 0, pauta: 0 };
+    const c: Record<string, number> = { feed: 0, historia: 0, pauta: 0 };
     piezas.forEach((p) => (p.destinos ?? []).forEach((d) => (c[d] = (c[d] ?? 0) + 1)));
     return c;
   }, [piezas]);
@@ -204,7 +204,7 @@ export default function PiezasClientePage() {
           ✅ Piezas para aprobar
         </h1>
         <p className="text-sm text-muted mt-1 max-w-prose">
-          Marca las piezas que apruebas y dinos para dónde van: reel, historia o pauta. Una pieza
+          Marca las piezas que apruebas y dinos para dónde van: feed, historia o pauta. Una pieza
           puede ir a varios. Puedes seleccionar varias y enviarlas de una sola vez.
         </p>
       </div>
@@ -367,7 +367,10 @@ export default function PiezasClientePage() {
                       </div>
                       <p className="break-words text-sm font-medium">{p.titulo}</p>
                       {p.nota && (
-                        <p className="rounded-lg bg-surface-alt px-2.5 py-2 text-xs text-warning">{p.nota}</p>
+                        <p className="whitespace-pre-wrap break-words rounded-lg bg-surface-alt px-2.5 py-2 text-xs">
+                          <span className="font-semibold">Comentario del equipo: </span>
+                          {p.nota}
+                        </p>
                       )}
 
                       {/* Para dónde va: se puede marcar más de uno */}

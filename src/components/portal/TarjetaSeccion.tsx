@@ -132,12 +132,12 @@ export const FASE_PIEZA_ICONO: Record<string, string> = {
 };
 // Destinos: para dónde aprueba el cliente la pieza.
 export const DESTINO_PIEZA_LABEL: Record<string, string> = {
-  reel: "Reel",
+  feed: "Feed",
   historia: "Historia",
   pauta: "Pauta",
 };
 export const DESTINO_PIEZA_ICONO: Record<string, string> = {
-  reel: "▶",
+  feed: "▦",
   historia: "◐",
   pauta: "◆",
 };

@@ -67,14 +67,18 @@ drop index if exists portal_piezas_tenant_idx;
 create index if not exists portal_piezas_tenant_idx on portal_piezas (tenant_id, fase, entrega, orden);
 
 -- Destinos: PARA DÓNDE aprueba el cliente cada pieza. Los elige él, puede
--- marcar varios (una misma foto sirve para historia y para pauta) y por eso
+-- marcar varios (una misma foto sirve para feed, historia y pauta) y por eso
 -- es un arreglo y no una columna de texto. 'fase' sigue siendo de nosotros:
 -- dónde la entregamos. Son cosas distintas y por eso conviven.
 alter table portal_piezas add column if not exists destinos text[] not null default '{}';
 
 alter table portal_piezas drop constraint if exists portal_piezas_destinos_validos;
+-- 2026-12-03: el destino 'reel' pasó a llamarse 'feed'. Se renombra antes de
+-- poner la regla para que el script siga siendo seguro de volver a correr.
+update portal_piezas set destinos = array_replace(destinos, 'reel', 'feed')
+ where 'reel' = any(destinos);
 alter table portal_piezas add constraint portal_piezas_destinos_validos
-  check (destinos <@ array['reel', 'historia', 'pauta']::text[]);
+  check (destinos <@ array['feed', 'historia', 'pauta']::text[]);
 
 -- El comentario del cliente entra por RLS sin pasar por zod, así que el
 -- límite de tamaño lo pone la base.

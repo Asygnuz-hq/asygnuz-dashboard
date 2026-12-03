@@ -32,6 +32,26 @@ type Pieza = {
   decidido_en: string | null;
 };
 
+// Un archivo elegido que todavía no se sube: acá recibe su título y su
+// comentario antes de que lo vea el cliente.
+type PorSubir = {
+  clave: string;
+  archivo: File;
+  titulo: string;
+  nota: string;
+  // URL local del navegador para la miniatura (URL.createObjectURL).
+  vista: string;
+};
+
+// Vercel corta cualquier request de más de 4,5 MB antes de que llegue a la
+// ruta, así que ese es el límite real por archivo (menos el sobre del
+// multipart), no los 50 MB que acepta la ruta.
+const MAXIMO_POR_ARCHIVO = 4_400_000;
+
+function megas(bytes: number) {
+  return (bytes / 1_000_000).toLocaleString("es-CO", { maximumFractionDigits: 1 });
+}
+
 async function api(url: string, opts?: RequestInit) {
   const res = await fetch(url, {
     ...opts,
@@ -61,8 +81,19 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
   const [fase, setFase] = useState<FasePieza>("historias");
   const [entrega, setEntrega] = useState("");
   const [formato, setFormato] = useState("");
-  const [nota, setNota] = useState("");
   const inputArchivos = useRef<HTMLInputElement>(null);
+
+  const [porSubir, setPorSubir] = useState<PorSubir[]>([]);
+  // Comentarios que se están editando en piezas ya subidas (id → borrador).
+  const [notasEditando, setNotasEditando] = useState<Record<string, string>>({});
+
+  // Las miniaturas de la tanda ocupan memoria del navegador hasta que se
+  // liberan: al subirlas, al quitarlas o al salir de la página.
+  const porSubirRef = useRef<PorSubir[]>([]);
+  useEffect(() => {
+    porSubirRef.current = porSubir;
+  }, [porSubir]);
+  useEffect(() => () => porSubirRef.current.forEach((p) => URL.revokeObjectURL(p.vista)), []);
 
   async function cargar() {
     try {
@@ -84,27 +115,62 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenantId]);
 
+  // Elegir archivos ya no sube nada: los deja en la tanda para ponerles título
+  // y comentario. Se pueden ir sumando archivos de varias carpetas.
+  function agregarArchivos(archivos: FileList) {
+    const nuevos = Array.from(archivos).map((archivo) => ({
+      clave: crypto.randomUUID(),
+      archivo,
+      // El nombre del archivo, sin extensión, es el título por defecto.
+      titulo: archivo.name.replace(/\.[^.]+$/, "").slice(0, 160),
+      nota: "",
+      vista: URL.createObjectURL(archivo),
+    }));
+    setPorSubir((prev) => [...prev, ...nuevos]);
+    if (inputArchivos.current) inputArchivos.current.value = "";
+  }
+
+  function cambiarEnTanda(clave: string, campo: "titulo" | "nota", valor: string) {
+    setPorSubir((prev) => prev.map((p) => (p.clave === clave ? { ...p, [campo]: valor } : p)));
+  }
+
+  function quitarDeLaTanda(item: PorSubir) {
+    URL.revokeObjectURL(item.vista);
+    setPorSubir((prev) => prev.filter((p) => p.clave !== item.clave));
+  }
+
   // Se suben de a una, en serie: varias en paralelo revientan el límite de
   // tamaño del request en Vercel cuando son videos.
-  async function subir(archivos: FileList) {
+  async function subir() {
+    if (!porSubir.length) return;
     if (!entrega.trim()) {
       setMessage("Ponle nombre a la entrega antes de subir (ej. «Pauta diciembre»).");
+      return;
+    }
+    const sinTitulo = porSubir.find((p) => !p.titulo.trim());
+    if (sinTitulo) {
+      setMessage(`Ponle título a ${sinTitulo.archivo.name} antes de subir.`);
       return;
     }
     setSubiendo(true);
     setMessage(null);
     const nuevas: Pieza[] = [];
-    const nuevasUrls: Record<string, string> = {};
+    const quedan: PorSubir[] = [];
+    const errores: string[] = [];
 
-    for (const archivo of Array.from(archivos)) {
+    for (const item of porSubir) {
+      if (item.archivo.size > MAXIMO_POR_ARCHIVO) {
+        quedan.push(item);
+        errores.push(`${item.archivo.name} pesa ${megas(item.archivo.size)} MB y el máximo es 4,4 MB`);
+        continue;
+      }
       const form = new FormData();
-      form.append("archivo", archivo);
+      form.append("archivo", item.archivo);
       form.append("fase", fase);
       form.append("entrega", entrega.trim());
-      // El nombre del archivo, sin extensión, es el título por defecto.
-      form.append("titulo", archivo.name.replace(/\.[^.]+$/, "").slice(0, 160));
+      form.append("titulo", item.titulo.trim().slice(0, 160));
       if (formato.trim()) form.append("formato", formato.trim());
-      if (nota.trim()) form.append("nota", nota.trim());
+      if (item.nota.trim()) form.append("nota", item.nota.trim());
 
       try {
         const data = await api(`/api/portal-admin/clientes/${tenantId}/piezas`, {
@@ -112,20 +178,47 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
           body: form,
         });
         nuevas.push(data.pieza);
+        URL.revokeObjectURL(item.vista);
       } catch (err) {
-        setMessage(`${archivo.name}: ${err instanceof Error ? err.message : "no se pudo subir"}`);
+        quedan.push(item);
+        errores.push(`${item.archivo.name}: ${err instanceof Error ? err.message : "no se pudo subir"}`);
       }
     }
 
+    // Lo que no subió se queda en la tanda, con su título y su comentario,
+    // para reintentar sin volver a escribir nada.
+    setPorSubir(quedan);
     setPiezas((prev) => [...prev, ...nuevas]);
+    if (errores.length) setMessage(`No se subieron: ${errores.join(" · ")}.`);
     if (nuevas.length) {
       // Las URL firmadas de las recién subidas llegan en la próxima carga.
       const lista = await api(`/api/portal-admin/clientes/${tenantId}/piezas`).catch(() => null);
       if (lista) setUrls(lista.urls);
-      else setUrls((prev) => ({ ...prev, ...nuevasUrls }));
     }
-    if (inputArchivos.current) inputArchivos.current.value = "";
     setSubiendo(false);
+  }
+
+  async function guardarNota(id: string) {
+    const texto = (notasEditando[id] ?? "").trim().slice(0, 500);
+    try {
+      const data = await api(`/api/portal-admin/clientes/${tenantId}/piezas/${id}`, {
+        method: "PUT",
+        // Vacío borra el comentario: la ruta lo guarda como null.
+        body: JSON.stringify({ nota: texto }),
+      });
+      setPiezas((prev) => prev.map((p) => (p.id === id ? data.pieza : p)));
+      cerrarNota(id);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo guardar el comentario.");
+    }
+  }
+
+  function cerrarNota(id: string) {
+    setNotasEditando((prev) => {
+      const copia = { ...prev };
+      delete copia[id];
+      return copia;
+    });
   }
 
   async function devolverAPendiente(id: string) {
@@ -198,7 +291,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
         </h1>
         <p className="mt-1 max-w-prose text-sm text-muted">
           Lo que subas acá lo ve el cliente en su portal y lo marca con chulo o equis. Tú no puedes
-          aprobar por él: solo subir, devolver a «por revisar» y borrar.
+          aprobar por él: solo subir, comentar, devolver a «por revisar» y borrar.
         </p>
       </div>
 
@@ -247,16 +340,6 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
               className="rounded-lg border border-border bg-background px-2.5 py-2 text-sm text-foreground"
             />
           </label>
-          <label className="flex flex-col gap-1 text-xs text-muted">
-            Advertencia (opcional)
-            <input
-              value={nota}
-              onChange={(e) => setNota(e.target.value)}
-              maxLength={500}
-              placeholder="El producto está sin stock"
-              className="rounded-lg border border-border bg-background px-2.5 py-2 text-sm text-foreground"
-            />
-          </label>
         </div>
         <input
           ref={inputArchivos}
@@ -264,15 +347,88 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
           multiple
           accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime"
           disabled={subiendo}
-          onChange={(e) => e.target.files?.length && subir(e.target.files)}
+          onChange={(e) => e.target.files?.length && agregarArchivos(e.target.files)}
           className="text-sm text-muted file:mr-3 file:rounded-lg file:border file:border-border file:bg-surface-alt file:px-3 file:py-1.5 file:text-sm file:text-foreground"
         />
         <p className="text-xs text-muted">
-          PNG, JPG, WEBP, MP4 o MOV, hasta 50 MB cada una. La fase y los demás campos se aplican a
-          todas las que subas en esta tanda; el título sale del nombre del archivo. La fase se puede
-          cambiar después, pieza por pieza.
+          PNG, JPG, WEBP, MP4 o MOV, hasta 4,4 MB cada uno. Elegir no sube nada todavía: primero
+          revisas el título y, si quieres, le dejas un comentario al cliente en cada pieza. La fase,
+          la entrega y el formato valen para toda la tanda; la fase se puede cambiar después, pieza
+          por pieza.
         </p>
-        {subiendo && <p className="text-xs text-muted">Subiendo…</p>}
+
+        {porSubir.length > 0 && (
+          <div className="flex flex-col gap-2">
+            {porSubir.map((item) => (
+              <div key={item.clave} className="flex gap-3 rounded-lg border border-border bg-background p-2.5">
+                <div className="relative h-[96px] w-[72px] shrink-0 overflow-hidden rounded-md bg-surface-alt">
+                  {item.archivo.type.startsWith("video/") ? (
+                    <video src={item.vista} muted playsInline preload="metadata" className="h-full w-full object-contain" />
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={item.vista} alt="" className="h-full w-full object-contain" />
+                  )}
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <input
+                    value={item.titulo}
+                    onChange={(e) => cambiarEnTanda(item.clave, "titulo", e.target.value)}
+                    maxLength={160}
+                    aria-label={`Título de ${item.archivo.name}`}
+                    placeholder="Título de la pieza"
+                    className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground"
+                  />
+                  <textarea
+                    value={item.nota}
+                    onChange={(e) => cambiarEnTanda(item.clave, "nota", e.target.value)}
+                    maxLength={500}
+                    rows={2}
+                    aria-label={`Comentario para el cliente sobre ${item.archivo.name}`}
+                    placeholder="Comentario para el cliente (opcional)"
+                    className="resize-y rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground"
+                  />
+                  {item.archivo.size > MAXIMO_POR_ARCHIVO && (
+                    <p className="text-xs text-warning">
+                      Pesa {megas(item.archivo.size)} MB y el máximo es 4,4 MB: hazle una versión más liviana.
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => quitarDeLaTanda(item)}
+                  disabled={subiendo}
+                  aria-label={`Quitar ${item.archivo.name}`}
+                  className="self-start rounded-lg border border-border px-2 py-1 text-xs font-semibold text-muted hover:text-foreground disabled:opacity-50"
+                >
+                  Quitar
+                </button>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={subir}
+                disabled={subiendo}
+                className="rounded-lg border border-success bg-success px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {subiendo
+                  ? "Subiendo…"
+                  : `Subir ${porSubir.length} ${porSubir.length === 1 ? "pieza" : "piezas"}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  porSubir.forEach((p) => URL.revokeObjectURL(p.vista));
+                  setPorSubir([]);
+                }}
+                disabled={subiendo}
+                className="rounded-lg border border-border px-3 py-2 text-sm font-semibold text-muted hover:text-foreground disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {piezas.length > 0 && (
@@ -354,7 +510,44 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                           )}
                         </div>
                         <p className="text-sm font-medium break-words">{p.titulo}</p>
-                        {p.nota && <p className="text-xs text-warning">{p.nota}</p>}
+                        {p.id in notasEditando ? (
+                          <div className="flex flex-col gap-1.5">
+                            <textarea
+                              value={notasEditando[p.id]}
+                              onChange={(e) =>
+                                setNotasEditando((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              maxLength={500}
+                              rows={2}
+                              aria-label={`Comentario para el cliente sobre ${p.titulo}`}
+                              placeholder="Comentario para el cliente. Déjalo vacío para quitarlo."
+                              className="resize-y rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
+                            />
+                            <div className="flex flex-wrap gap-2 text-xs">
+                              <button
+                                type="button"
+                                onClick={() => guardarNota(p.id)}
+                                className="rounded-lg border border-border px-2.5 py-1.5 font-semibold hover:text-foreground"
+                              >
+                                Guardar comentario
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => cerrarNota(p.id)}
+                                className="rounded-lg border border-border px-2.5 py-1.5 font-semibold text-muted hover:text-foreground"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          p.nota && (
+                            <p className="whitespace-pre-wrap break-words rounded-lg bg-surface-alt px-2.5 py-2 text-xs">
+                              <span className="font-semibold">Comentario para el cliente: </span>
+                              {p.nota}
+                            </p>
+                          )
+                        )}
                         {(p.destinos ?? []).length > 0 && (
                           <p className="flex flex-wrap items-center gap-1.5 text-xs">
                             <span className="text-muted">Aprobada para:</span>
@@ -390,6 +583,17 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                               ))}
                             </select>
                           </label>
+                          {!(p.id in notasEditando) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNotasEditando((prev) => ({ ...prev, [p.id]: p.nota ?? "" }))
+                              }
+                              className="rounded-lg border border-border px-2.5 py-1.5 font-semibold text-muted hover:text-foreground"
+                            >
+                              {p.nota ? "Editar comentario" : "Comentar"}
+                            </button>
+                          )}
                           {p.estado !== "pendiente" && (
                             <button
                               type="button"
