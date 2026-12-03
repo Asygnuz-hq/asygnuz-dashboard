@@ -8,6 +8,8 @@ import {
   ESTADO_PIEZA_LABEL as ESTADO_LABEL,
   ESTADO_PIEZA_COLOR as ESTADO_COLOR,
   FASE_PIEZA_LABEL,
+  FASE_PIEZA_ICONO,
+  FASE_PIEZA_DESCRIPCION,
   DESTINO_PIEZA_LABEL,
 } from "@/components/portal/TarjetaSeccion";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
@@ -176,15 +178,24 @@ export default function PiezasClientePage() {
     return piezas.filter((p) => (p.destinos ?? []).includes(filtro.valor));
   }, [piezas, filtro]);
 
-  const grupos = useMemo(() => {
-    const mapa = new Map<string, Pieza[]>();
-    filtradas.forEach((p) => {
-      const lista = mapa.get(p.entrega) ?? [];
-      lista.push(p);
-      mapa.set(p.entrega, lista);
-    });
-    return Array.from(mapa.entries());
-  }, [filtradas]);
+  // Primero la fase (en el orden del flujo, no alfabético) y dentro de cada
+  // una, la entrega. Si el equipo mueve una pieza de fase, aparece en esa
+  // sección: antes se agrupaba solo por entrega y una pieza pasada a
+  // historias seguía saliendo bajo «Fee · diciembre».
+  const porFase = useMemo(
+    () =>
+      FASES_PIEZA.map((fase) => {
+        const deLaFase = filtradas.filter((p) => p.fase === fase);
+        const mapa = new Map<string, Pieza[]>();
+        deLaFase.forEach((p) => {
+          const lista = mapa.get(p.entrega) ?? [];
+          lista.push(p);
+          mapa.set(p.entrega, lista);
+        });
+        return { fase, total: deLaFase.length, entregas: Array.from(mapa.entries()) };
+      }).filter((g) => g.total > 0),
+    [filtradas]
+  );
 
   const todasVisiblesMarcadas =
     filtradas.length > 0 && filtradas.every((p) => seleccion.has(p.id));
@@ -285,166 +296,174 @@ export default function PiezasClientePage() {
             {todasVisiblesMarcadas ? "Quitar la selección" : `Seleccionar las ${filtradas.length} que ves`}
           </button>
 
-          {grupos.map(([entrega, lista]) => (
-            <section key={entrega} className="flex flex-col gap-2">
-              <h2
-                className="border-b border-border pb-2 text-xs font-semibold uppercase tracking-wider text-muted"
-                style={{ fontFamily: FUENTE_DISPLAY }}
-              >
-                {entrega}
-              </h2>
+          {porFase.map(({ fase, total, entregas }) => (
+            <section key={fase} className="flex flex-col gap-3">
+              <div className="border-b border-border pb-2">
+                <h2 className="text-base font-semibold" style={{ fontFamily: FUENTE_DISPLAY }}>
+                  <span aria-hidden>{FASE_PIEZA_ICONO[fase]}</span> {FASE_PIEZA_LABEL[fase]}
+                  <span className="ml-2 text-xs font-normal text-muted">
+                    {total} {total === 1 ? "pieza" : "piezas"}
+                  </span>
+                </h2>
+                <p className="text-xs text-muted">{FASE_PIEZA_DESCRIPCION[fase]}</p>
+              </div>
 
-              {lista.map((p) => {
-                const url = urls[p.id];
-                const marcada = seleccion.has(p.id);
-                const destinos = p.destinos ?? [];
-                const borrador = borradores[p.id] ?? p.comentario_cliente ?? "";
-                return (
-                  <article
-                    key={p.id}
-                    className={`flex gap-3 rounded-xl border bg-surface p-3 sm:gap-4 ${
-                      marcada ? "border-accent-bright" : "border-border"
-                    }`}
-                    style={{ borderLeft: `4px solid ${ESTADO_COLOR[p.estado]}` }}
-                  >
-                    <label className="flex shrink-0 cursor-pointer items-start pt-1">
-                      <input
-                        type="checkbox"
-                        checked={marcada}
-                        onChange={() =>
-                          setSeleccion((prev) => {
-                            const s = new Set(prev);
-                            if (s.has(p.id)) s.delete(p.id);
-                            else s.add(p.id);
-                            return s;
-                          })
-                        }
-                        className="h-5 w-5 accent-current"
-                        aria-label={`Seleccionar ${p.titulo}`}
-                      />
-                    </label>
+              {entregas.map(([entrega, lista]) => (
+                <div key={entrega} className="flex flex-col gap-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                    {entrega}
+                  </h3>
 
-                    {/* La pieza, embebida en la propia línea */}
-                    <button
-                      type="button"
-                      onClick={() => setAmpliada(p)}
-                      className="relative h-[130px] w-[150px] shrink-0 cursor-zoom-in overflow-hidden rounded-lg bg-surface-alt sm:h-[160px] sm:w-[190px]"
-                      aria-label={`Ampliar ${p.titulo}`}
-                    >
-                      {url ? (
-                        p.tipo === "video" ? (
-                          <video src={url} muted playsInline preload="metadata" className="h-full w-full object-contain" />
-                        ) : (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={url} alt={p.titulo} className="h-full w-full object-contain" />
-                        )
-                      ) : (
-                        <span className="absolute inset-0 grid place-items-center px-2 text-center text-[11px] text-muted">
-                          No se pudo cargar
-                        </span>
-                      )}
-                      {p.tipo === "video" && (
-                        <span className="pointer-events-none absolute inset-0 grid place-items-center">
-                          <span className="grid h-10 w-10 place-items-center rounded-full bg-black/70 text-white">▶</span>
-                        </span>
-                      )}
-                      {p.formato && (
-                        <span className="absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                          {p.formato}
-                        </span>
-                      )}
-                    </button>
+                  {lista.map((p) => {
+                    const url = urls[p.id];
+                    const marcada = seleccion.has(p.id);
+                    const destinos = p.destinos ?? [];
+                    const borrador = borradores[p.id] ?? p.comentario_cliente ?? "";
+                    return (
+                      <article
+                        key={p.id}
+                        className={`flex gap-3 rounded-xl border bg-surface p-3 sm:gap-4 ${
+                          marcada ? "border-accent-bright" : "border-border"
+                        }`}
+                        style={{ borderLeft: `4px solid ${ESTADO_COLOR[p.estado]}` }}
+                      >
+                        <label className="flex shrink-0 cursor-pointer items-start pt-1">
+                          <input
+                            type="checkbox"
+                            checked={marcada}
+                            onChange={() =>
+                              setSeleccion((prev) => {
+                                const s = new Set(prev);
+                                if (s.has(p.id)) s.delete(p.id);
+                                else s.add(p.id);
+                                return s;
+                              })
+                            }
+                            className="h-5 w-5 accent-current"
+                            aria-label={`Seleccionar ${p.titulo}`}
+                          />
+                        </label>
 
-                    <div className="flex min-w-0 flex-1 flex-col gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Chip label={ESTADO_LABEL[p.estado]} color={ESTADO_COLOR[p.estado]} />
-                        <span className="text-[11px] uppercase tracking-wide text-muted">
-                          {FASE_PIEZA_LABEL[p.fase]}
-                        </span>
-                        {p.decidido_en && (
-                          <span className="text-xs text-muted">· {formatearFecha(p.decidido_en)}</span>
-                        )}
-                      </div>
-                      <p className="break-words text-sm font-medium">{p.titulo}</p>
-                      {p.nota && (
-                        <p className="whitespace-pre-wrap break-words rounded-lg bg-surface-alt px-2.5 py-2 text-xs">
-                          <span className="font-semibold">Comentario del equipo: </span>
-                          {p.nota}
-                        </p>
-                      )}
+                        {/* La pieza, embebida en la propia línea */}
+                        <button
+                          type="button"
+                          onClick={() => setAmpliada(p)}
+                          className="relative h-[130px] w-[150px] shrink-0 cursor-zoom-in overflow-hidden rounded-lg bg-surface-alt sm:h-[160px] sm:w-[190px]"
+                          aria-label={`Ampliar ${p.titulo}`}
+                        >
+                          {url ? (
+                            p.tipo === "video" ? (
+                              <video src={url} muted playsInline preload="metadata" className="h-full w-full object-contain" />
+                            ) : (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={url} alt={p.titulo} className="h-full w-full object-contain" />
+                            )
+                          ) : (
+                            <span className="absolute inset-0 grid place-items-center px-2 text-center text-[11px] text-muted">
+                              No se pudo cargar
+                            </span>
+                          )}
+                          {p.tipo === "video" && (
+                            <span className="pointer-events-none absolute inset-0 grid place-items-center">
+                              <span className="grid h-10 w-10 place-items-center rounded-full bg-black/70 text-white">▶</span>
+                            </span>
+                          )}
+                          {p.formato && (
+                            <span className="absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              {p.formato}
+                            </span>
+                          )}
+                        </button>
 
-                      {/* Para dónde va: se puede marcar más de uno */}
-                      <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-                        {DESTINOS_PIEZA.map((d) => {
-                          const puesto = destinos.includes(d);
-                          return (
+                        <div className="flex min-w-0 flex-1 flex-col gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Chip label={ESTADO_LABEL[p.estado]} color={ESTADO_COLOR[p.estado]} />
+                            {p.decidido_en && (
+                              <span className="text-xs text-muted">· {formatearFecha(p.decidido_en)}</span>
+                            )}
+                          </div>
+                          <p className="break-words text-sm font-medium">{p.titulo}</p>
+                          {p.nota && (
+                            <p className="whitespace-pre-wrap break-words rounded-lg bg-surface-alt px-2.5 py-2 text-xs">
+                              <span className="font-semibold">Comentario del equipo: </span>
+                              {p.nota}
+                            </p>
+                          )}
+
+                          {/* Para dónde va: se puede marcar más de uno */}
+                          <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
+                            {DESTINOS_PIEZA.map((d) => {
+                              const puesto = destinos.includes(d);
+                              return (
+                                <button
+                                  key={d}
+                                  type="button"
+                                  disabled={guardando}
+                                  aria-pressed={puesto}
+                                  onClick={() => alternarDestinoFila(p, d)}
+                                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
+                                    puesto
+                                      ? "border-success bg-success text-white"
+                                      : "border-border text-muted hover:text-foreground"
+                                  }`}
+                                >
+                                  {puesto ? "✓ " : ""}
+                                  {DESTINO_PIEZA_LABEL[d]}
+                                </button>
+                              );
+                            })}
                             <button
-                              key={d}
                               type="button"
                               disabled={guardando}
-                              aria-pressed={puesto}
-                              onClick={() => alternarDestinoFila(p, d)}
+                              aria-pressed={p.estado === "rechazada"}
+                              onClick={() =>
+                                guardar([p.id], {
+                                  estado: p.estado === "rechazada" ? "pendiente" : "rechazada",
+                                  destinos: [],
+                                })
+                              }
                               className={`rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
-                                puesto
-                                  ? "border-success bg-success text-white"
+                                p.estado === "rechazada"
+                                  ? "border-danger bg-danger text-white"
                                   : "border-border text-muted hover:text-foreground"
                               }`}
                             >
-                              {puesto ? "✓ " : ""}
-                              {DESTINO_PIEZA_LABEL[d]}
+                              ✕ Rechazar
                             </button>
-                          );
-                        })}
-                        <button
-                          type="button"
-                          disabled={guardando}
-                          aria-pressed={p.estado === "rechazada"}
-                          onClick={() =>
-                            guardar([p.id], {
-                              estado: p.estado === "rechazada" ? "pendiente" : "rechazada",
-                              destinos: [],
-                            })
-                          }
-                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 ${
-                            p.estado === "rechazada"
-                              ? "border-danger bg-danger text-white"
-                              : "border-border text-muted hover:text-foreground"
-                          }`}
-                        >
-                          ✕ Rechazar
-                        </button>
-                      </div>
+                          </div>
 
-                      {(p.estado === "rechazada" || p.comentario_cliente) && (
-                        <div className="flex flex-col gap-1.5 pt-1">
-                          <label
-                            htmlFor={`nota-${p.id}`}
-                            className="text-[11px] font-semibold uppercase tracking-wide text-muted"
-                          >
-                            Qué hay que cambiar
-                          </label>
-                          <textarea
-                            id={`nota-${p.id}`}
-                            value={borrador}
-                            maxLength={2000}
-                            onChange={(e) => setBorradores((prev) => ({ ...prev, [p.id]: e.target.value }))}
-                            placeholder="Cuenta qué ajustar"
-                            className="min-h-16 w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 text-sm"
-                          />
-                          <button
-                            type="button"
-                            disabled={guardando || borrador === (p.comentario_cliente ?? "")}
-                            onClick={() => guardarComentario(p)}
-                            className="self-start rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-muted hover:text-foreground disabled:opacity-50"
-                          >
-                            Guardar nota
-                          </button>
+                          {(p.estado === "rechazada" || p.comentario_cliente) && (
+                            <div className="flex flex-col gap-1.5 pt-1">
+                              <label
+                                htmlFor={`nota-${p.id}`}
+                                className="text-[11px] font-semibold uppercase tracking-wide text-muted"
+                              >
+                                Qué hay que cambiar
+                              </label>
+                              <textarea
+                                id={`nota-${p.id}`}
+                                value={borrador}
+                                maxLength={2000}
+                                onChange={(e) => setBorradores((prev) => ({ ...prev, [p.id]: e.target.value }))}
+                                placeholder="Cuenta qué ajustar"
+                                className="min-h-16 w-full resize-y rounded-lg border border-border bg-background px-2.5 py-2 text-sm"
+                              />
+                              <button
+                                type="button"
+                                disabled={guardando || borrador === (p.comentario_cliente ?? "")}
+                                onClick={() => guardarComentario(p)}
+                                className="self-start rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-muted hover:text-foreground disabled:opacity-50"
+                              >
+                                Guardar nota
+                              </button>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+                      </article>
+                    );
+                  })}
+                </div>
+              ))}
             </section>
           ))}
         </>

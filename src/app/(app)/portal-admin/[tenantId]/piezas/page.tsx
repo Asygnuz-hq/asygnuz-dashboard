@@ -144,7 +144,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
   async function subir() {
     if (!porSubir.length) return;
     if (!entrega.trim()) {
-      setMessage("Ponle nombre a la entrega antes de subir (ej. «Pauta diciembre»).");
+      setMessage("Ponle nombre a la entrega antes de subir (ej. «Diciembre» o «Semana 1»).");
       return;
     }
     const sinTitulo = porSubir.find((p) => !p.titulo.trim());
@@ -326,7 +326,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
               value={entrega}
               onChange={(e) => setEntrega(e.target.value)}
               maxLength={80}
-              placeholder="Pauta diciembre"
+              placeholder="Diciembre"
               className="rounded-lg border border-border bg-background px-2.5 py-2 text-sm text-foreground"
             />
           </label>
