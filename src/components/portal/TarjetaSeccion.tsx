@@ -79,6 +79,7 @@ export const ESTADO_LABEL: Record<string, string> = {
   grabacion: "Grabación",
   edicion: "Edición",
   revision: "Revisión",
+  por_publicar: "Por publicar",
   programado: "Programado",
   publicado: "Publicado",
 };
@@ -88,6 +89,7 @@ export const ESTADO_COLOR: Record<string, string> = {
   grabacion: "#475569",
   edicion: "#2563eb",
   revision: "#b45309",
+  por_publicar: "#15803d",
   programado: "#7c3aed",
   publicado: "#0f766e",
 };

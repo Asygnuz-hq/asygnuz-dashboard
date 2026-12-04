@@ -44,7 +44,7 @@ export type PiezaContenido = {
   id: string;
   titulo: string;
   formato: string;
-  estado: "idea" | "grabacion" | "edicion" | "revision" | "programado" | "publicado";
+  estado: "idea" | "grabacion" | "edicion" | "revision" | "por_publicar" | "programado" | "publicado";
   fechaPublicacion: string | null;
   copy?: string | null;
 };

@@ -10,7 +10,10 @@ import {
   FASE_PIEZA_ICONO,
   FASE_PIEZA_DESCRIPCION,
   DESTINO_PIEZA_LABEL,
+  ESTADO_LABEL as ESTADO_CONTENIDO_LABEL,
+  ESTADO_COLOR as ESTADO_CONTENIDO_COLOR,
 } from "@/components/portal/TarjetaSeccion";
+import { FORMATOS, diaCorto, fechaCorta, horaCorta } from "@/components/portal/parrilla/tipos";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
 import { ESTADOS_PIEZA, FASES_PIEZA } from "@/lib/portal/schemas";
 
@@ -31,6 +34,29 @@ type Pieza = {
   comentario_cliente: string | null;
   decidido_en: string | null;
 };
+
+// Una fila de la parrilla que salió de esta pieza.
+type EntradaParrilla = {
+  id: string;
+  fecha_publicacion: string | null;
+  hora: string | null;
+  tipo: string | null;
+  estado: string;
+};
+
+// Lo que se llena al pasar una pieza aprobada a la parrilla.
+type FormParrilla = { fecha: string; hora: string; tipo: string; linkDrive: string };
+
+// Para qué la aprobó el cliente → formato de la parrilla (mismo criterio que
+// la ruta .../piezas/[id]/parrilla).
+const FORMATO_POR_DESTINO: Record<string, string> = { historia: "Historia", feed: "Post", pauta: "Anuncio" };
+const DESTINO_POR_FASE: Record<string, string> = { historias: "historia", fee: "feed", pauta: "pauta" };
+
+// Mañana en la hora de Colombia, como AAAA-MM-DD: la fecha que más se usa.
+function mananaISO() {
+  const d = new Date(Date.now() + 24 * 3600 * 1000);
+  return d.toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
+}
 
 // Un archivo elegido que todavía no se sube: acá recibe su título y su
 // comentario antes de que lo vea el cliente.
@@ -86,6 +112,11 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
   const [porSubir, setPorSubir] = useState<PorSubir[]>([]);
   // Comentarios que se están editando en piezas ya subidas (id → borrador).
   const [notasEditando, setNotasEditando] = useState<Record<string, string>>({});
+  // Parrilla: en qué días ya está cada pieza, y los formularios abiertos.
+  const [parrilla, setParrilla] = useState<Record<string, EntradaParrilla[]>>({});
+  const [parrillaActiva, setParrillaActiva] = useState(true);
+  const [agregando, setAgregando] = useState<Record<string, FormParrilla>>({});
+  const [guardandoParrilla, setGuardandoParrilla] = useState<string | null>(null);
 
   // Las miniaturas de la tanda ocupan memoria del navegador hasta que se
   // liberan: al subirlas, al quitarlas o al salir de la página.
@@ -104,6 +135,8 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
       setCliente(ficha.cliente);
       setPiezas(lista.piezas);
       setUrls(lista.urls);
+      setParrilla(lista.parrilla ?? {});
+      setParrillaActiva(lista.parrillaActiva !== false);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "Error cargando.");
     }
@@ -243,6 +276,49 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo mover de fase.");
     }
+  }
+
+  function abrirParrilla(p: Pieza) {
+    const destino = p.destinos?.[0] ?? DESTINO_POR_FASE[p.fase] ?? "feed";
+    setAgregando((prev) => ({
+      ...prev,
+      [p.id]: { fecha: mananaISO(), hora: "", tipo: FORMATO_POR_DESTINO[destino] ?? "Post", linkDrive: "" },
+    }));
+  }
+
+  function cambiarParrilla(id: string, campo: keyof FormParrilla, valor: string) {
+    setAgregando((prev) => ({ ...prev, [id]: { ...prev[id], [campo]: valor } }));
+  }
+
+  function cerrarParrilla(id: string) {
+    setAgregando((prev) => {
+      const copia = { ...prev };
+      delete copia[id];
+      return copia;
+    });
+  }
+
+  async function agregarAParrilla(p: Pieza) {
+    const form = agregando[p.id];
+    if (!form) return;
+    setGuardandoParrilla(p.id);
+    setMessage(null);
+    try {
+      const data = await api(`/api/portal-admin/clientes/${tenantId}/piezas/${p.id}/parrilla`, {
+        method: "POST",
+        body: JSON.stringify({
+          fechaPublicacion: form.fecha,
+          hora: form.hora,
+          tipo: form.tipo,
+          linkDrive: form.linkDrive.trim(),
+        }),
+      });
+      setParrilla((prev) => ({ ...prev, [p.id]: [...(prev[p.id] ?? []), data.contenido] }));
+      cerrarParrilla(p.id);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo pasar a la parrilla.");
+    }
+    setGuardandoParrilla(null);
   }
 
   async function borrar(id: string) {
@@ -566,6 +642,119 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                             <span className="font-semibold">Pidió cambiar: </span>
                             {p.comentario_cliente}
                           </p>
+                        )}
+
+                        {p.estado === "aprobada" && (
+                          <div className="flex flex-col gap-2 rounded-lg border border-border px-2.5 py-2 text-xs">
+                            {(parrilla[p.id] ?? []).length > 0 && (
+                              <p className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold">En la parrilla:</span>
+                                {(parrilla[p.id] ?? []).map((e) => (
+                                  <Link
+                                    key={e.id}
+                                    href={`/portal-admin/${tenantId}/parrilla`}
+                                    title={ESTADO_CONTENIDO_LABEL[e.estado] ?? e.estado}
+                                    className="rounded-full border px-2 py-0.5 font-semibold hover:opacity-80"
+                                    style={{
+                                      borderColor: ESTADO_CONTENIDO_COLOR[e.estado],
+                                      color: ESTADO_CONTENIDO_COLOR[e.estado],
+                                    }}
+                                  >
+                                    {[
+                                      e.tipo,
+                                      e.fecha_publicacion &&
+                                        `${diaCorto(e.fecha_publicacion)} ${fechaCorta(e.fecha_publicacion)}`,
+                                      e.hora && horaCorta(e.hora),
+                                      ESTADO_CONTENIDO_LABEL[e.estado] ?? e.estado,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </Link>
+                                ))}
+                              </p>
+                            )}
+                            {p.id in agregando ? (
+                              <form
+                                onSubmit={(ev) => {
+                                  ev.preventDefault();
+                                  agregarAParrilla(p);
+                                }}
+                                className="flex flex-wrap items-end gap-2"
+                              >
+                                <label className="flex flex-col gap-1 text-muted">
+                                  Fecha
+                                  <input
+                                    type="date"
+                                    required
+                                    value={agregando[p.id].fecha}
+                                    onChange={(ev) => cambiarParrilla(p.id, "fecha", ev.target.value)}
+                                    className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground"
+                                  />
+                                </label>
+                                <label className="flex flex-col gap-1 text-muted">
+                                  Hora (opcional)
+                                  <input
+                                    type="time"
+                                    value={agregando[p.id].hora}
+                                    onChange={(ev) => cambiarParrilla(p.id, "hora", ev.target.value)}
+                                    className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground"
+                                  />
+                                </label>
+                                <label className="flex flex-col gap-1 text-muted">
+                                  Formato
+                                  <select
+                                    value={agregando[p.id].tipo}
+                                    onChange={(ev) => cambiarParrilla(p.id, "tipo", ev.target.value)}
+                                    className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground"
+                                  >
+                                    {Object.keys(FORMATOS).map((f) => (
+                                      <option key={f} value={f}>
+                                        {f}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="flex min-w-[220px] flex-1 flex-col gap-1 text-muted">
+                                  Link de Drive (opcional)
+                                  <input
+                                    type="url"
+                                    value={agregando[p.id].linkDrive}
+                                    onChange={(ev) => cambiarParrilla(p.id, "linkDrive", ev.target.value)}
+                                    placeholder="https://drive.google.com/…"
+                                    className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground"
+                                  />
+                                </label>
+                                <button
+                                  type="submit"
+                                  disabled={guardandoParrilla === p.id}
+                                  className="rounded-lg border border-success bg-success px-3 py-1.5 font-bold text-white disabled:opacity-50"
+                                >
+                                  {guardandoParrilla === p.id ? "Agregando…" : "Agregar"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => cerrarParrilla(p.id)}
+                                  className="rounded-lg border border-border px-2.5 py-1.5 font-semibold text-muted hover:text-foreground"
+                                >
+                                  Cancelar
+                                </button>
+                              </form>
+                            ) : parrillaActiva ? (
+                              <button
+                                type="button"
+                                onClick={() => abrirParrilla(p)}
+                                className="self-start rounded-lg border border-success px-2.5 py-1.5 font-semibold text-success hover:bg-success hover:text-white"
+                              >
+                                {(parrilla[p.id] ?? []).length > 0
+                                  ? "＋ Agregar otra vez a la parrilla"
+                                  : "＋ Agregar a la parrilla"}
+                              </button>
+                            ) : (
+                              <p className="text-muted">
+                                Para pasar piezas a la parrilla falta correr schema-portal-parrilla-v4.sql en Supabase.
+                              </p>
+                            )}
+                          </div>
                         )}
 
                         <div className="mt-auto flex flex-wrap items-center gap-2 pt-1 text-xs">

@@ -64,8 +64,17 @@ export const crearReunionSchema = z.object({
 });
 
 // Orden = flujo real de una pieza: idea → grabación → edición → revisión del
-// cliente → programada en la red → publicada.
-export const ESTADOS_CONTENIDO = ["idea", "grabacion", "edicion", "revision", "programado", "publicado"] as const;
+// cliente → por publicar (aprobada, lista) → programada en la red → publicada.
+// "por_publicar" necesita supabase/schema-portal-parrilla-v4.sql.
+export const ESTADOS_CONTENIDO = [
+  "idea",
+  "grabacion",
+  "edicion",
+  "revision",
+  "por_publicar",
+  "programado",
+  "publicado",
+] as const;
 export const ESTADOS_APROBACION = ["pendiente", "aprobado", "cambios"] as const;
 
 export const crearContenidoSchema = z.object({
@@ -96,6 +105,16 @@ export const crearContenidoSchema = z.object({
 });
 
 export const actualizarContenidoSchema = crearContenidoSchema.partial();
+
+// "Agregar a la parrilla" desde una pieza que el cliente ya aprobó en el
+// portal. El título, la aprobación y el estado salen de la pieza.
+export const agregarPiezaAParrillaSchema = z.object({
+  fechaPublicacion: fecha,
+  hora: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/, "hora inválida (HH:MM)").optional().or(z.literal("")),
+  tipo: textoOpcional(60),
+  linkDrive: z.string().trim().url("URL inválida").optional().or(z.literal("")),
+  copy: textoOpcional(4000),
+});
 
 export const importarContenidoSchema = z.object({
   campana: textoOpcional(80),

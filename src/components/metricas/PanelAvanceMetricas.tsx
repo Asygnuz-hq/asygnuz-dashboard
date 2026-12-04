@@ -824,6 +824,8 @@ export function PanelAvanceMetricas({
                               ? "bg-emerald-500 text-emerald-300"
                               : p.estado === "programado"
                               ? "bg-sky-500 text-sky-300"
+                              : p.estado === "por_publicar"
+                              ? "bg-green-500 text-green-300"
                               : p.estado === "revision"
                               ? "bg-amber-500 text-amber-300"
                               : "bg-purple-500 text-purple-300";

@@ -57,7 +57,28 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
     });
   }
 
-  return Response.json({ piezas, urls });
+  // En qué días ya está cada pieza en la parrilla. Si todavía no se corrió
+  // schema-portal-parrilla-v4.sql (no existe pieza_id) la pantalla sigue
+  // funcionando: solo no ofrece el botón.
+  const parrilla: Record<string, { id: string; fecha_publicacion: string | null; hora: string | null; tipo: string | null; estado: string }[]> = {};
+  let parrillaActiva = true;
+  if (piezas.length) {
+    const { data: filas, error: errorParrilla } = await admin
+      .from("portal_contenido")
+      .select("id, pieza_id, fecha_publicacion, hora, tipo, estado")
+      .eq("tenant_id", tenantId)
+      .in("pieza_id", piezas.map((p) => p.id))
+      .order("fecha_publicacion");
+    if (errorParrilla) {
+      parrillaActiva = false;
+    } else {
+      (filas ?? []).forEach(({ pieza_id, ...fila }) => {
+        (parrilla[pieza_id as string] ??= []).push(fila);
+      });
+    }
+  }
+
+  return Response.json({ piezas, urls, parrilla, parrillaActiva });
 }
 
 // Sube una pieza terminada al portal de ese cliente para que la apruebe o la
