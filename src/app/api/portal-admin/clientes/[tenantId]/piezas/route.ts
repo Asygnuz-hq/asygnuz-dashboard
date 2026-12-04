@@ -1,29 +1,19 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAsygnuzAdmin } from "@/lib/portal/adminAuth";
 import { tenantIdValido } from "@/lib/portal/tenantId";
-import { crearPiezaSchema } from "@/lib/portal/schemas";
+import { bodyValido } from "@/lib/api/validarBody";
+import { crearPiezaSchema, registrarPiezaSchema } from "@/lib/portal/schemas";
+import {
+  EXTENSION_ARCHIVO as EXTENSION,
+  TAMANO_MAXIMO_PIEZA as TAMANO_MAXIMO,
+  TIPOS_ARCHIVO as TIPOS,
+  rutasDePieza,
+  tipoDeRuta,
+} from "@/lib/portal/piezasArchivos";
 
-const TAMANO_MAXIMO = 50 * 1024 * 1024; // 50 MB — un reel vertical pesa más que un PDF
-
-// Solo lo que un <img>/<video> del navegador puede mostrar. Se valida contra
-// esta lista y no contra el type que manda el navegador a secas: así no se
-// guarda un .html o un .svg (que ejecuta script) en un bucket que el cliente
-// después abre con una URL firmada.
-const TIPOS: Record<string, "imagen" | "video"> = {
-  "image/png": "imagen",
-  "image/jpeg": "imagen",
-  "image/webp": "imagen",
-  "video/mp4": "video",
-  "video/quicktime": "video",
-};
-
-const EXTENSION: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/webp": "webp",
-  "video/mp4": "mp4",
-  "video/quicktime": "mov",
-};
+// Mientras no se corra supabase/schema-portal-piezas-carrusel.sql la base no
+// conoce ni la columna extras ni el tipo carrusel.
+const AVISO_CARRUSEL = "Para subir carruseles falta correr supabase/schema-portal-piezas-carrusel.sql en Supabase.";
 
 // Las piezas del cliente con su URL de vista previa. Va aparte del GET de la
 // ficha porque acá hay que firmar una URL por pieza: el bucket es privado y
@@ -47,13 +37,18 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
   const piezas = data ?? [];
+  // urls: la portada de cada pieza. laminas: todas, en orden (carruseles).
   const urls: Record<string, string> = {};
+  const laminas: Record<string, string[]> = {};
   if (piezas.length) {
-    const { data: firmadas } = await admin.storage
-      .from("portal-archivos")
-      .createSignedUrls(piezas.map((p) => p.storage_path), 3600);
-    (firmadas ?? []).forEach((f, i) => {
-      if (f.signedUrl) urls[piezas[i].id] = f.signedUrl;
+    const rutas = piezas.flatMap((p) => rutasDePieza(p));
+    const { data: firmadas } = await admin.storage.from("portal-archivos").createSignedUrls(rutas, 3600);
+    // createSignedUrls devuelve en el mismo orden en que se pidió.
+    let k = 0;
+    piezas.forEach((p) => {
+      const propias = rutasDePieza(p).map(() => firmadas?.[k++]?.signedUrl ?? "");
+      if (propias[0]) urls[p.id] = propias[0];
+      laminas[p.id] = propias;
     });
   }
 
@@ -78,16 +73,74 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
     }
   }
 
-  return Response.json({ piezas, urls, parrilla, parrillaActiva });
+  return Response.json({ piezas, urls, laminas, parrilla, parrillaActiva });
+}
+
+// Registra una pieza cuyos archivos el navegador ya subió directo a Storage
+// (ver .../piezas/subida). Una ruta = foto o video; varias = carrusel.
+async function registrarSubida(request: Request, tenantId: string) {
+  const validado = await bodyValido(request, registrarPiezaSchema);
+  if (validado instanceof Response) return validado;
+  const { fase, entrega, titulo, formato, nota, rutas } = validado.data;
+
+  // Solo rutas que pudo haber armado .../piezas/subida para este cliente.
+  const patron = new RegExp(`^${tenantId}/piezas/[0-9a-f-]{36}\\.(png|jpg|webp|mp4|mov)$`);
+  if (rutas.some((r) => !patron.test(r)) || new Set(rutas).size !== rutas.length) {
+    return Response.json({ error: "Rutas de archivo inválidas." }, { status: 400 });
+  }
+
+  const admin = createAdminClient();
+  // ¿Los archivos de verdad terminaron de subir? Firmar falla si no existen.
+  const { data: firmadas, error: errorFirma } = await admin.storage
+    .from("portal-archivos")
+    .createSignedUrls(rutas, 60);
+  if (errorFirma || !firmadas || firmadas.some((f) => f.error || !f.signedUrl)) {
+    return Response.json({ error: "Algún archivo no terminó de subir. Vuelve a intentarlo." }, { status: 400 });
+  }
+
+  const { count } = await admin
+    .from("portal_piezas")
+    .select("id", { count: "exact", head: true })
+    .eq("tenant_id", tenantId)
+    .eq("fase", fase);
+
+  const fila: Record<string, unknown> = {
+    tenant_id: tenantId,
+    fase,
+    entrega,
+    titulo,
+    tipo: rutas.length > 1 ? "carrusel" : tipoDeRuta(rutas[0]),
+    formato: formato || null,
+    nota: nota || null,
+    storage_path: rutas[0],
+    orden: count ?? 0,
+  };
+  // Solo los carruseles tocan la columna nueva: así una foto o un video se
+  // pueden subir aunque todavía no se haya corrido el SQL del carrusel.
+  if (rutas.length > 1) fila.extras = rutas.slice(1);
+
+  const { data, error } = await admin.from("portal_piezas").insert(fila).select().single();
+  if (error) {
+    await admin.storage.from("portal-archivos").remove(rutas);
+    const falta = /extras|portal_piezas_tipo_check/.test(error.message);
+    return Response.json({ error: falta ? AVISO_CARRUSEL : error.message }, { status: falta ? 409 : 500 });
+  }
+  return Response.json({ pieza: data });
 }
 
 // Sube una pieza terminada al portal de ese cliente para que la apruebe o la
-// rechace. Multipart, no JSON: el archivo viaja junto con los campos.
+// rechace. Con JSON registra archivos que ya subieron directo a Storage (la
+// pantalla de gestión lo hace así siempre); multipart sigue aceptando un
+// archivo chico (menos de 4,5 MB) que viaja junto con los campos.
 export async function POST(request: Request, { params }: { params: Promise<{ tenantId: string }> }) {
   const { tenantId } = await params;
   if (!tenantIdValido(tenantId)) return Response.json({ error: "tenantId inválido" }, { status: 400 });
   const auth = await requireAsygnuzAdmin();
   if (auth instanceof Response) return auth;
+
+  if ((request.headers.get("content-type") ?? "").includes("application/json")) {
+    return registrarSubida(request, tenantId);
+  }
 
   const form = await request.formData().catch(() => null);
   const archivo = form?.get("archivo");

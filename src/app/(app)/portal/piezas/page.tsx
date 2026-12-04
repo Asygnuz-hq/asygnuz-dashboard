@@ -12,8 +12,10 @@ import {
   FASE_PIEZA_DESCRIPCION,
   DESTINO_PIEZA_LABEL,
 } from "@/components/portal/TarjetaSeccion";
+import { MediaPieza, type Lamina } from "@/components/portal/MediaPieza";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
 import { ESTADOS_PIEZA, FASES_PIEZA, DESTINOS_PIEZA } from "@/lib/portal/schemas";
+import { rutasDePieza, tipoDeRuta } from "@/lib/portal/piezasArchivos";
 
 type EstadoPieza = (typeof ESTADOS_PIEZA)[number];
 type FasePieza = (typeof FASES_PIEZA)[number];
@@ -24,9 +26,11 @@ type Pieza = {
   fase: FasePieza;
   entrega: string;
   titulo: string;
-  tipo: "imagen" | "video";
+  tipo: "imagen" | "video" | "carrusel";
   formato: string | null;
   storage_path: string;
+  // Láminas 2..N de un carrusel (la portada es storage_path).
+  extras?: string[] | null;
   nota: string | null;
   orden: number;
   estado: EstadoPieza;
@@ -48,7 +52,9 @@ export default function PiezasClientePage() {
   const [loading, setLoading] = useState(true);
   const [piezas, setPiezas] = useState<Pieza[]>([]);
   // Las piezas viven en un bucket privado: cada una necesita su URL firmada.
+  // urls: la portada; laminas: todas, en orden (carruseles).
   const [urls, setUrls] = useState<Record<string, string>>({});
+  const [laminas, setLaminas] = useState<Record<string, Lamina[]>>({});
   const [filtro, setFiltro] = useState<Filtro>(null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -72,17 +78,20 @@ export default function PiezasClientePage() {
       setPiezas(lista);
 
       if (lista.length) {
-        const { data: firmadas } = await supabase.storage
-          .from("portal-archivos")
-          .createSignedUrls(
-            lista.map((p) => p.storage_path),
-            3600
-          );
+        const rutas = lista.flatMap((p) => rutasDePieza(p));
+        const { data: firmadas } = await supabase.storage.from("portal-archivos").createSignedUrls(rutas, 3600);
+        // createSignedUrls devuelve en el mismo orden en que se pidió.
         const mapa: Record<string, string> = {};
-        (firmadas ?? []).forEach((f, i) => {
-          if (f.signedUrl) mapa[lista[i].id] = f.signedUrl;
+        const porPieza: Record<string, Lamina[]> = {};
+        let k = 0;
+        lista.forEach((p) => {
+          porPieza[p.id] = rutasDePieza(p)
+            .map((ruta) => ({ url: firmadas?.[k++]?.signedUrl ?? "", tipo: tipoDeRuta(ruta) }))
+            .filter((l) => l.url);
+          if (porPieza[p.id][0]) mapa[p.id] = porPieza[p.id][0].url;
         });
         setUrls(mapa);
+        setLaminas(porPieza);
       }
       setLoading(false);
     }
@@ -352,12 +361,11 @@ export default function PiezasClientePage() {
                           aria-label={`Ampliar ${p.titulo}`}
                         >
                           {url ? (
-                            p.tipo === "video" ? (
-                              <video src={url} muted playsInline preload="metadata" className="h-full w-full object-contain" />
-                            ) : (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={url} alt={p.titulo} className="h-full w-full object-contain" />
-                            )
+                            <MediaPieza
+                              laminas={laminas[p.id] ?? [{ url, tipo: p.tipo === "video" ? "video" : "imagen" }]}
+                              titulo={p.titulo}
+                              variante="miniatura"
+                            />
                           ) : (
                             <span className="absolute inset-0 grid place-items-center px-2 text-center text-[11px] text-muted">
                               No se pudo cargar
@@ -554,12 +562,15 @@ export default function PiezasClientePage() {
           >
             ✕
           </button>
-          {ampliada.tipo === "video" ? (
-            <video src={urls[ampliada.id]} controls autoPlay playsInline className="max-h-full max-w-full" />
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={urls[ampliada.id]} alt={ampliada.titulo} className="max-h-full max-w-full object-contain" />
-          )}
+          <MediaPieza
+            laminas={
+              laminas[ampliada.id] ?? [
+                { url: urls[ampliada.id], tipo: ampliada.tipo === "video" ? "video" : "imagen" },
+              ]
+            }
+            titulo={ampliada.titulo}
+            variante="grande"
+          />
         </div>
       )}
     </div>

@@ -3,6 +3,7 @@ import { requireAsygnuzAdmin } from "@/lib/portal/adminAuth";
 import { tenantIdValido } from "@/lib/portal/tenantId";
 import { bodyValido } from "@/lib/api/validarBody";
 import { actualizarPiezaSchema } from "@/lib/portal/schemas";
+import { rutasDePieza } from "@/lib/portal/piezasArchivos";
 
 export async function PUT(request: Request, { params }: { params: Promise<{ tenantId: string; id: string }> }) {
   const { tenantId, id } = await params;
@@ -60,11 +61,12 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   if (auth instanceof Response) return auth;
 
   const admin = createAdminClient();
-  // Se lee primero la ruta para poder borrar también el archivo: si solo se
-  // borra la fila, el bucket queda lleno de piezas huérfanas.
+  // Se leen primero las rutas para poder borrar también los archivos: si solo
+  // se borra la fila, el bucket queda lleno de piezas huérfanas. "*" y no
+  // "storage_path, extras": extras no existe hasta correr el SQL del carrusel.
   const { data: pieza } = await admin
     .from("portal_piezas")
-    .select("storage_path")
+    .select("*")
     .eq("id", id)
     .eq("tenant_id", tenantId)
     .maybeSingle();
@@ -73,6 +75,6 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { error } = await admin.from("portal_piezas").delete().eq("id", id).eq("tenant_id", tenantId);
   if (error) return Response.json({ error: error.message }, { status: 500 });
 
-  await admin.storage.from("portal-archivos").remove([pieza.storage_path]);
+  await admin.storage.from("portal-archivos").remove(rutasDePieza(pieza));
   return Response.json({ ok: true });
 }

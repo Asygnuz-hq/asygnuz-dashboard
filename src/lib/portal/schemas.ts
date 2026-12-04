@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAXIMO_LAMINAS } from "@/lib/portal/piezasArchivos";
 
 const slugRegex = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const texto = (max: number) => z.string().trim().min(1, "requerido").max(max);
@@ -190,6 +191,20 @@ export const crearPiezaSchema = z.object({
   formato: textoOpcional(40),
   // El comentario del equipo para el cliente sobre esa pieza.
   nota: textoOpcional(500),
+});
+
+// Paso 1 de la subida directa: pedir una URL firmada por archivo.
+export const pedirSubidaPiezaSchema = z.object({
+  archivos: z
+    .array(z.object({ tipo: z.string().trim().max(60), tamano: z.number().int().positive() }))
+    .min(1, "al menos un archivo")
+    .max(MAXIMO_LAMINAS, `máximo ${MAXIMO_LAMINAS} archivos`),
+});
+
+// Paso 2: registrar la pieza con las rutas ya subidas. Una ruta = foto o
+// video; varias = carrusel, en ese orden (la primera es la portada).
+export const registrarPiezaSchema = crearPiezaSchema.extend({
+  rutas: z.array(z.string().trim().max(200)).min(1).max(MAXIMO_LAMINAS),
 });
 
 export const actualizarPiezaSchema = z.object({

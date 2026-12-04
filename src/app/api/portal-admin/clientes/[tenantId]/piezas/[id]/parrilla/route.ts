@@ -10,6 +10,13 @@ const FORMATO_POR_DESTINO: Record<string, string> = { historia: "Historia", feed
 const USO_POR_DESTINO: Record<string, string> = { historia: "Historias", feed: "Orgánico", pauta: "Pauta" };
 const DESTINO_POR_FASE: Record<string, string> = { historias: "historia", fee: "feed", pauta: "pauta" };
 
+// Un carrusel es carrusel y un video en el feed es reel, vaya donde vaya.
+function formatoSugerido(tipoPieza: string, destino: string) {
+  if (tipoPieza === "carrusel") return "Carrusel";
+  if (tipoPieza === "video" && destino === "feed") return "Reels";
+  return FORMATO_POR_DESTINO[destino] ?? null;
+}
+
 // Mientras no se corra supabase/schema-portal-parrilla-v4.sql la base no
 // conoce ni la columna pieza_id ni el estado por_publicar.
 function faltaMigracion(mensaje: string) {
@@ -36,7 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
   const admin = createAdminClient();
   const { data: pieza, error: errorPieza } = await admin
     .from("portal_piezas")
-    .select("id, titulo, estado, fase, destinos, decidido_en")
+    .select("id, titulo, estado, fase, tipo, destinos, decidido_en")
     .eq("id", id)
     .eq("tenant_id", tenantId)
     .maybeSingle();
@@ -47,7 +54,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
   }
 
   const destino = (pieza.destinos as string[] | null)?.[0] ?? DESTINO_POR_FASE[pieza.fase] ?? "feed";
-  const formato = tipo || FORMATO_POR_DESTINO[destino] || null;
+  const formato = tipo || formatoSugerido(pieza.tipo, destino);
 
   let repetida = admin
     .from("portal_contenido")

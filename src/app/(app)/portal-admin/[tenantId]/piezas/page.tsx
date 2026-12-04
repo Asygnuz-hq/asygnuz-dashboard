@@ -14,8 +14,11 @@ import {
   ESTADO_COLOR as ESTADO_CONTENIDO_COLOR,
 } from "@/components/portal/TarjetaSeccion";
 import { FORMATOS, diaCorto, fechaCorta, horaCorta } from "@/components/portal/parrilla/tipos";
+import { MediaPieza, type Lamina } from "@/components/portal/MediaPieza";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
 import { ESTADOS_PIEZA, FASES_PIEZA } from "@/lib/portal/schemas";
+import { MAXIMO_LAMINAS, TAMANO_MAXIMO_PIEZA, rutasDePieza, tipoDeRuta } from "@/lib/portal/piezasArchivos";
+import { createClient } from "@/lib/supabase/client";
 
 type EstadoPieza = (typeof ESTADOS_PIEZA)[number];
 type FasePieza = (typeof FASES_PIEZA)[number];
@@ -26,7 +29,10 @@ type Pieza = {
   fase: FasePieza;
   entrega: string;
   titulo: string;
-  tipo: "imagen" | "video";
+  tipo: "imagen" | "video" | "carrusel";
+  storage_path: string;
+  // Láminas 2..N de un carrusel (la portada es storage_path).
+  extras?: string[] | null;
   formato: string | null;
   nota: string | null;
   estado: EstadoPieza;
@@ -69,10 +75,9 @@ type PorSubir = {
   vista: string;
 };
 
-// Vercel corta cualquier request de más de 4,5 MB antes de que llegue a la
-// ruta, así que ese es el límite real por archivo (menos el sobre del
-// multipart), no los 50 MB que acepta la ruta.
-const MAXIMO_POR_ARCHIVO = 4_400_000;
+// Los archivos suben directo a Storage con URL firmada (no pasan por Vercel,
+// que corta en 4,5 MB), así que el límite es el de Supabase: 50 MB.
+const MAXIMO_POR_ARCHIVO = TAMANO_MAXIMO_PIEZA;
 
 function megas(bytes: number) {
   return (bytes / 1_000_000).toLocaleString("es-CO", { maximumFractionDigits: 1 });
@@ -100,6 +105,8 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
   const [cliente, setCliente] = useState<Cliente | null>(null);
   const [piezas, setPiezas] = useState<Pieza[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
+  // Todas las láminas firmadas de cada pieza, en orden (carruseles).
+  const [laminas, setLaminas] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [subiendo, setSubiendo] = useState(false);
@@ -110,6 +117,11 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
   const inputArchivos = useRef<HTMLInputElement>(null);
 
   const [porSubir, setPorSubir] = useState<PorSubir[]>([]);
+  // Carrusel: toda la tanda es una sola pieza, con un título y un comentario.
+  const [comoCarrusel, setComoCarrusel] = useState(false);
+  const [tituloCarrusel, setTituloCarrusel] = useState("");
+  const [notaCarrusel, setNotaCarrusel] = useState("");
+  const [progreso, setProgreso] = useState<string | null>(null);
   // Comentarios que se están editando en piezas ya subidas (id → borrador).
   const [notasEditando, setNotasEditando] = useState<Record<string, string>>({});
   // Parrilla: en qué días ya está cada pieza, y los formularios abiertos.
@@ -135,6 +147,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
       setCliente(ficha.cliente);
       setPiezas(lista.piezas);
       setUrls(lista.urls);
+      setLaminas(lista.laminas ?? {});
       setParrilla(lista.parrilla ?? {});
       setParrillaActiva(lista.parrillaActiva !== false);
     } catch (err) {
@@ -160,7 +173,53 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
       vista: URL.createObjectURL(archivo),
     }));
     setPorSubir((prev) => [...prev, ...nuevos]);
+    // El título del carrusel arranca con el nombre de la primera lámina.
+    if (!tituloCarrusel.trim() && nuevos.length) setTituloCarrusel(nuevos[0].titulo);
     if (inputArchivos.current) inputArchivos.current.value = "";
+  }
+
+  // En un carrusel el orden importa: la primera lámina es la portada.
+  function moverEnTanda(clave: string, paso: -1 | 1) {
+    setPorSubir((prev) => {
+      const i = prev.findIndex((p) => p.clave === clave);
+      const j = i + paso;
+      if (i < 0 || j < 0 || j >= prev.length) return prev;
+      const copia = [...prev];
+      [copia[i], copia[j]] = [copia[j], copia[i]];
+      return copia;
+    });
+  }
+
+  // Sube los archivos directo a Storage con URL firmada (no pasan por Vercel)
+  // y devuelve sus rutas, en el mismo orden.
+  async function subirArchivos(archivos: File[]): Promise<string[]> {
+    const { subidas } = (await api(`/api/portal-admin/clientes/${tenantId}/piezas/subida`, {
+      method: "POST",
+      body: JSON.stringify({ archivos: archivos.map((a) => ({ tipo: a.type, tamano: a.size })) }),
+    })) as { subidas: { ruta: string; token: string }[] };
+    const supabase = createClient();
+    for (let k = 0; k < archivos.length; k++) {
+      const { error } = await supabase.storage
+        .from("portal-archivos")
+        .uploadToSignedUrl(subidas[k].ruta, subidas[k].token, archivos[k], { contentType: archivos[k].type });
+      if (error) throw new Error(error.message);
+    }
+    return subidas.map((s) => s.ruta);
+  }
+
+  async function registrar(rutas: string[], titulo: string, nota: string): Promise<Pieza> {
+    const data = await api(`/api/portal-admin/clientes/${tenantId}/piezas`, {
+      method: "POST",
+      body: JSON.stringify({
+        fase,
+        entrega: entrega.trim(),
+        titulo: titulo.trim().slice(0, 160),
+        formato: formato.trim() || undefined,
+        nota: nota.trim() || undefined,
+        rutas,
+      }),
+    });
+    return data.pieza;
   }
 
   function cambiarEnTanda(clave: string, campo: "titulo" | "nota", valor: string) {
@@ -172,17 +231,31 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
     setPorSubir((prev) => prev.filter((p) => p.clave !== item.clave));
   }
 
-  // Se suben de a una, en serie: varias en paralelo revientan el límite de
-  // tamaño del request en Vercel cuando son videos.
+  // Se suben de a una, en serie, para poder decir cuál falló y dejarla en la
+  // tanda. Un carrusel es una sola pieza con todas las láminas.
   async function subir() {
     if (!porSubir.length) return;
     if (!entrega.trim()) {
       setMessage("Ponle nombre a la entrega antes de subir (ej. «Diciembre» o «Semana 1»).");
       return;
     }
-    const sinTitulo = porSubir.find((p) => !p.titulo.trim());
+    const carrusel = comoCarrusel && porSubir.length > 1;
+    if (carrusel && !tituloCarrusel.trim()) {
+      setMessage("Ponle título al carrusel antes de subir.");
+      return;
+    }
+    if (carrusel && porSubir.length > MAXIMO_LAMINAS) {
+      setMessage(`Un carrusel puede tener hasta ${MAXIMO_LAMINAS} láminas.`);
+      return;
+    }
+    const sinTitulo = carrusel ? undefined : porSubir.find((p) => !p.titulo.trim());
     if (sinTitulo) {
       setMessage(`Ponle título a ${sinTitulo.archivo.name} antes de subir.`);
+      return;
+    }
+    const pesada = porSubir.find((p) => p.archivo.size > MAXIMO_POR_ARCHIVO);
+    if (pesada) {
+      setMessage(`${pesada.archivo.name} pesa ${megas(pesada.archivo.size)} MB y el máximo es 50 MB.`);
       return;
     }
     setSubiendo(true);
@@ -191,30 +264,30 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
     const quedan: PorSubir[] = [];
     const errores: string[] = [];
 
-    for (const item of porSubir) {
-      if (item.archivo.size > MAXIMO_POR_ARCHIVO) {
-        quedan.push(item);
-        errores.push(`${item.archivo.name} pesa ${megas(item.archivo.size)} MB y el máximo es 4,4 MB`);
-        continue;
-      }
-      const form = new FormData();
-      form.append("archivo", item.archivo);
-      form.append("fase", fase);
-      form.append("entrega", entrega.trim());
-      form.append("titulo", item.titulo.trim().slice(0, 160));
-      if (formato.trim()) form.append("formato", formato.trim());
-      if (item.nota.trim()) form.append("nota", item.nota.trim());
-
+    if (carrusel) {
       try {
-        const data = await api(`/api/portal-admin/clientes/${tenantId}/piezas`, {
-          method: "POST",
-          body: form,
-        });
-        nuevas.push(data.pieza);
-        URL.revokeObjectURL(item.vista);
+        setProgreso(`Subiendo el carrusel (${porSubir.length} láminas)…`);
+        const rutas = await subirArchivos(porSubir.map((p) => p.archivo));
+        nuevas.push(await registrar(rutas, tituloCarrusel, notaCarrusel));
+        porSubir.forEach((p) => URL.revokeObjectURL(p.vista));
+        setTituloCarrusel("");
+        setNotaCarrusel("");
+        setComoCarrusel(false);
       } catch (err) {
-        quedan.push(item);
-        errores.push(`${item.archivo.name}: ${err instanceof Error ? err.message : "no se pudo subir"}`);
+        quedan.push(...porSubir);
+        errores.push(`el carrusel: ${err instanceof Error ? err.message : "no se pudo subir"}`);
+      }
+    } else {
+      for (const [k, item] of porSubir.entries()) {
+        setProgreso(`Subiendo ${k + 1} de ${porSubir.length}…`);
+        try {
+          const rutas = await subirArchivos([item.archivo]);
+          nuevas.push(await registrar(rutas, item.titulo, item.nota));
+          URL.revokeObjectURL(item.vista);
+        } catch (err) {
+          quedan.push(item);
+          errores.push(`${item.archivo.name}: ${err instanceof Error ? err.message : "no se pudo subir"}`);
+        }
       }
     }
 
@@ -226,9 +299,22 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
     if (nuevas.length) {
       // Las URL firmadas de las recién subidas llegan en la próxima carga.
       const lista = await api(`/api/portal-admin/clientes/${tenantId}/piezas`).catch(() => null);
-      if (lista) setUrls(lista.urls);
+      if (lista) {
+        setUrls(lista.urls);
+        setLaminas(lista.laminas ?? {});
+      }
     }
+    setProgreso(null);
     setSubiendo(false);
+  }
+
+  // Láminas firmadas de una pieza, cada una con su tipo (foto o video).
+  function laminasDe(p: Pieza): Lamina[] {
+    const rutas = rutasDePieza(p);
+    const firmadas = laminas[p.id] ?? (urls[p.id] ? [urls[p.id]] : []);
+    return firmadas
+      .map((url, k) => ({ url, tipo: tipoDeRuta(rutas[k] ?? p.storage_path) }))
+      .filter((l) => l.url);
   }
 
   async function guardarNota(id: string) {
@@ -280,9 +366,16 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
 
   function abrirParrilla(p: Pieza) {
     const destino = p.destinos?.[0] ?? DESTINO_POR_FASE[p.fase] ?? "feed";
+    // Un carrusel es carrusel y un video en el feed es reel, vaya donde vaya.
+    const tipo =
+      p.tipo === "carrusel"
+        ? "Carrusel"
+        : p.tipo === "video" && destino === "feed"
+          ? "Reels"
+          : FORMATO_POR_DESTINO[destino] ?? "Post";
     setAgregando((prev) => ({
       ...prev,
-      [p.id]: { fecha: mananaISO(), hora: "", tipo: FORMATO_POR_DESTINO[destino] ?? "Post", linkDrive: "" },
+      [p.id]: { fecha: mananaISO(), hora: "", tipo, linkDrive: "" },
     }));
   }
 
@@ -427,15 +520,57 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
           className="text-sm text-muted file:mr-3 file:rounded-lg file:border file:border-border file:bg-surface-alt file:px-3 file:py-1.5 file:text-sm file:text-foreground"
         />
         <p className="text-xs text-muted">
-          PNG, JPG, WEBP, MP4 o MOV, hasta 4,4 MB cada uno. Elegir no sube nada todavía: primero
-          revisas el título y, si quieres, le dejas un comentario al cliente en cada pieza. La fase,
-          la entrega y el formato valen para toda la tanda; la fase se puede cambiar después, pieza
-          por pieza.
+          PNG, JPG, WEBP, MP4 o MOV (reels), hasta 50 MB cada uno. Elegir no sube nada todavía:
+          primero revisas el título y, si quieres, le dejas un comentario al cliente en cada pieza.
+          Si eliges varias fotos de un mismo post, márcalas como carrusel y el cliente las aprueba
+          juntas. La fase, la entrega y el formato valen para toda la tanda; la fase se puede cambiar
+          después, pieza por pieza.
         </p>
+
+        {porSubir.length > 1 && (
+          <label className="flex items-start gap-2 rounded-lg border border-border bg-background p-2.5 text-sm">
+            <input
+              type="checkbox"
+              checked={comoCarrusel}
+              onChange={(e) => setComoCarrusel(e.target.checked)}
+              disabled={subiendo}
+              className="mt-0.5 h-4 w-4"
+            />
+            <span>
+              <span className="font-semibold">Es un carrusel</span>
+              <span className="block text-xs text-muted">
+                Las {porSubir.length} láminas se suben como una sola pieza, en este orden (la primera es la
+                portada). Máximo {MAXIMO_LAMINAS}.
+              </span>
+            </span>
+          </label>
+        )}
+
+        {comoCarrusel && porSubir.length > 1 && (
+          <div className="flex flex-col gap-1.5">
+            <input
+              value={tituloCarrusel}
+              onChange={(e) => setTituloCarrusel(e.target.value)}
+              maxLength={160}
+              aria-label="Título del carrusel"
+              placeholder="Título del carrusel"
+              className="rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
+            />
+            <textarea
+              value={notaCarrusel}
+              onChange={(e) => setNotaCarrusel(e.target.value)}
+              maxLength={500}
+              rows={2}
+              aria-label="Comentario para el cliente sobre el carrusel"
+              placeholder="Comentario para el cliente (opcional)"
+              className="resize-y rounded-lg border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
+            />
+          </div>
+        )}
 
         {porSubir.length > 0 && (
           <div className="flex flex-col gap-2">
-            {porSubir.map((item) => (
+            {porSubir.map((item, k) => (
               <div key={item.clave} className="flex gap-3 rounded-lg border border-border bg-background p-2.5">
                 <div className="relative h-[96px] w-[72px] shrink-0 overflow-hidden rounded-md bg-surface-alt">
                   {item.archivo.type.startsWith("video/") ? (
@@ -444,40 +579,78 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={item.vista} alt="" className="h-full w-full object-contain" />
                   )}
+                  {comoCarrusel && porSubir.length > 1 && (
+                    <span className="absolute left-1 top-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      {k + 1}
+                    </span>
+                  )}
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <input
-                    value={item.titulo}
-                    onChange={(e) => cambiarEnTanda(item.clave, "titulo", e.target.value)}
-                    maxLength={160}
-                    aria-label={`Título de ${item.archivo.name}`}
-                    placeholder="Título de la pieza"
-                    className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground"
-                  />
-                  <textarea
-                    value={item.nota}
-                    onChange={(e) => cambiarEnTanda(item.clave, "nota", e.target.value)}
-                    maxLength={500}
-                    rows={2}
-                    aria-label={`Comentario para el cliente sobre ${item.archivo.name}`}
-                    placeholder="Comentario para el cliente (opcional)"
-                    className="resize-y rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground"
-                  />
+                  {comoCarrusel && porSubir.length > 1 ? (
+                    <p className="truncate text-xs text-muted">
+                      {k === 0 ? "Portada · " : `Lámina ${k + 1} · `}
+                      {item.archivo.name}
+                    </p>
+                  ) : (
+                    <>
+                      <input
+                        value={item.titulo}
+                        onChange={(e) => cambiarEnTanda(item.clave, "titulo", e.target.value)}
+                        maxLength={160}
+                        aria-label={`Título de ${item.archivo.name}`}
+                        placeholder="Título de la pieza"
+                        className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground"
+                      />
+                      <textarea
+                        value={item.nota}
+                        onChange={(e) => cambiarEnTanda(item.clave, "nota", e.target.value)}
+                        maxLength={500}
+                        rows={2}
+                        aria-label={`Comentario para el cliente sobre ${item.archivo.name}`}
+                        placeholder="Comentario para el cliente (opcional)"
+                        className="resize-y rounded-lg border border-border bg-surface px-2.5 py-1.5 text-sm text-foreground"
+                      />
+                    </>
+                  )}
                   {item.archivo.size > MAXIMO_POR_ARCHIVO && (
                     <p className="text-xs text-warning">
-                      Pesa {megas(item.archivo.size)} MB y el máximo es 4,4 MB: hazle una versión más liviana.
+                      Pesa {megas(item.archivo.size)} MB y el máximo es 50 MB: hazle una versión más liviana.
                     </p>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => quitarDeLaTanda(item)}
-                  disabled={subiendo}
-                  aria-label={`Quitar ${item.archivo.name}`}
-                  className="self-start rounded-lg border border-border px-2 py-1 text-xs font-semibold text-muted hover:text-foreground disabled:opacity-50"
-                >
-                  Quitar
-                </button>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  {comoCarrusel && porSubir.length > 1 && (
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => moverEnTanda(item.clave, -1)}
+                        disabled={subiendo || k === 0}
+                        aria-label={`Mover ${item.archivo.name} antes`}
+                        className="rounded-lg border border-border px-2 py-1 text-xs font-semibold text-muted hover:text-foreground disabled:opacity-40"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moverEnTanda(item.clave, 1)}
+                        disabled={subiendo || k === porSubir.length - 1}
+                        aria-label={`Mover ${item.archivo.name} después`}
+                        className="rounded-lg border border-border px-2 py-1 text-xs font-semibold text-muted hover:text-foreground disabled:opacity-40"
+                      >
+                        ↓
+                      </button>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => quitarDeLaTanda(item)}
+                    disabled={subiendo}
+                    aria-label={`Quitar ${item.archivo.name}`}
+                    className="rounded-lg border border-border px-2 py-1 text-xs font-semibold text-muted hover:text-foreground disabled:opacity-50"
+                  >
+                    Quitar
+                  </button>
+                </div>
               </div>
             ))}
             <div className="flex flex-wrap items-center gap-2">
@@ -488,8 +661,10 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                 className="rounded-lg border border-success bg-success px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
               >
                 {subiendo
-                  ? "Subiendo…"
-                  : `Subir ${porSubir.length} ${porSubir.length === 1 ? "pieza" : "piezas"}`}
+                  ? progreso ?? "Subiendo…"
+                  : comoCarrusel && porSubir.length > 1
+                    ? `Subir carrusel de ${porSubir.length} láminas`
+                    : `Subir ${porSubir.length} ${porSubir.length === 1 ? "pieza" : "piezas"}`}
               </button>
               <button
                 type="button"
@@ -552,18 +727,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                     >
                       <div className="relative h-[150px] w-[112px] shrink-0 overflow-hidden rounded-lg bg-surface-alt">
                         {urls[p.id] ? (
-                          p.tipo === "video" ? (
-                            <video
-                              src={urls[p.id]}
-                              controls
-                              playsInline
-                              preload="metadata"
-                              className="h-full w-full object-contain"
-                            />
-                          ) : (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={urls[p.id]} alt={p.titulo} className="h-full w-full object-contain" />
-                          )
+                          <MediaPieza laminas={laminasDe(p)} titulo={p.titulo} variante="tarjeta" />
                         ) : (
                           <span className="absolute inset-0 grid place-items-center px-2 text-center text-[11px] text-muted">
                             Sin vista previa
