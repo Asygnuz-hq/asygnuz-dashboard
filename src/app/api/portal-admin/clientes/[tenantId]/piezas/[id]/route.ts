@@ -15,7 +15,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ tena
 
   const validado = await bodyValido(request, actualizarPiezaSchema);
   if (validado instanceof Response) return validado;
-  const { fase, entrega, titulo, formato, nota, orden, estado, linksDrive } = validado.data;
+  const { fase, entrega, titulo, formato, nota, orden, estado, linksDrive, archivada } = validado.data;
 
   const cambios: Record<string, unknown> = {};
   if (fase !== undefined) cambios.fase = fase;
@@ -25,6 +25,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ tena
   if (nota !== undefined) cambios.nota = nota || null;
   if (orden !== undefined) cambios.orden = orden;
   if (linksDrive !== undefined) cambios.links_drive = limpiarLinks(linksDrive);
+  if (archivada !== undefined) cambios.archivada_en = archivada ? new Date().toISOString() : null;
   if (estado !== undefined) {
     cambios.estado = estado;
     // Devolver una pieza a pendiente borra la decisión anterior: si no, el
@@ -49,12 +50,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ tena
     .maybeSingle();
 
   if (error) {
-    // links_drive no existe hasta correr supabase/schema-portal-piezas-links-drive.sql.
-    const falta = /links_drive/.test(error.message);
-    return Response.json(
-      { error: falta ? "Para guardar links de Drive falta correr supabase/schema-portal-piezas-links-drive.sql en Supabase." : error.message },
-      { status: falta ? 409 : 500 }
-    );
+    // Columnas que no existen hasta correr su SQL.
+    const aviso = /links_drive/.test(error.message)
+      ? "Para guardar links de Drive falta correr supabase/schema-portal-piezas-links-drive.sql en Supabase."
+      : /archivada_en/.test(error.message)
+        ? "Para quitar piezas de aprobación falta correr supabase/schema-portal-piezas-archivar.sql en Supabase."
+        : null;
+    return Response.json({ error: aviso ?? error.message }, { status: aviso ? 409 : 500 });
   }
   if (!data) return Response.json({ error: "No encontrada." }, { status: 404 });
   return Response.json({ pieza: data });

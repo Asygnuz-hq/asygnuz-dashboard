@@ -226,4 +226,6 @@ export const actualizarPiezaSchema = z.object({
   // Dónde está la pieza en Drive, por formato. Al pasarla a la parrilla se
   // usa el del formato elegido (Historia → 9x16; el resto → 4x5).
   linksDrive: linksDriveSchema.optional(),
+  // true = sale de la pantalla de aprobación (ya pasó a la parrilla); false = vuelve.
+  archivada: z.boolean().optional(),
 });

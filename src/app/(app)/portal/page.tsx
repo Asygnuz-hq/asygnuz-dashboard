@@ -42,7 +42,8 @@ export default function PortalClientePage() {
         supabase.from("portal_archivos").select("*").order("subido_en", { ascending: false }),
         supabase.from("portal_contenido").select("id, estado, aprobacion_cliente").order("orden"),
         supabase.from("portal_hojas").select("*").order("orden"),
-        supabase.from("portal_piezas").select("id, estado, fase").order("orden"),
+        // "*" y filtro en el navegador: archivada_en no existe hasta correr su SQL.
+        supabase.from("portal_piezas").select("*").order("orden"),
       ]);
       setProyecto(p.data);
       setPilares(pi.data ?? []);
@@ -51,7 +52,8 @@ export default function PortalClientePage() {
       setArchivos(a.data ?? []);
       setContenido(c.data ?? []);
       setHojas((h.data ?? []) as HojaTrabajo[]);
-      setPiezas((pz.data ?? []) as PiezaVista[]);
+      // Lo que ya pasó a la parrilla no cuenta como pieza por aprobar.
+      setPiezas(((pz.data ?? []) as (PiezaVista & { archivada_en?: string | null })[]).filter((p) => !p.archivada_en));
       setLoading(false);
     }
     cargar();

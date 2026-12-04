@@ -31,6 +31,8 @@ type Pieza = {
   storage_path: string;
   // Láminas 2..N de un carrusel (la portada es storage_path).
   extras?: string[] | null;
+  // Ya pasó a la parrilla: sale de esta pantalla (se ve en la parrilla).
+  archivada_en?: string | null;
   nota: string | null;
   orden: number;
   estado: EstadoPieza;
@@ -74,7 +76,10 @@ export default function PiezasClientePage() {
         .select("*")
         .order("entrega")
         .order("orden");
-      const lista = (data ?? []) as Pieza[];
+      // Lo que el equipo ya pasó a la parrilla no se repite acá: se ve en la
+      // parrilla. Se filtra aquí y no en la consulta para que funcione aunque
+      // aún no exista la columna archivada_en.
+      const lista = ((data ?? []) as Pieza[]).filter((p) => !p.archivada_en);
       setPiezas(lista);
 
       if (lista.length) {

@@ -42,6 +42,8 @@ type Pieza = {
   extras?: string[] | null;
   // Dónde está en Drive, por formato ("9x16", "4x5").
   links_drive?: LinksDrive | null;
+  // Cuándo salió de la pantalla de aprobación (ya pasó a la parrilla).
+  archivada_en?: string | null;
   formato: string | null;
   nota: string | null;
   estado: EstadoPieza;
@@ -60,7 +62,8 @@ type EntradaParrilla = {
 };
 
 // Lo que se llena al pasar una pieza aprobada a la parrilla.
-type FormParrilla = { fecha: string; hora: string; tipo: string; linkDrive: string };
+// "quitar": al agregarla, sacarla de la pantalla de aprobación.
+type FormParrilla = { fecha: string; hora: string; tipo: string; linkDrive: string; quitar: boolean };
 
 // Para qué la aprobó el cliente → formato de la parrilla (mismo criterio que
 // la ruta .../piezas/[id]/parrilla).
@@ -138,6 +141,8 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
   const [parrillaActiva, setParrillaActiva] = useState(true);
   const [agregando, setAgregando] = useState<Record<string, FormParrilla>>({});
   const [guardandoParrilla, setGuardandoParrilla] = useState<string | null>(null);
+  // false: piezas en aprobación; true: las que ya salieron (en la parrilla).
+  const [verArchivadas, setVerArchivadas] = useState(false);
   // Links de Drive que se están editando (id → borrador por formato).
   const [linksEditando, setLinksEditando] = useState<Record<string, { "9x16": string; "4x5": string }>>({});
 
@@ -387,12 +392,26 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
     setAgregando((prev) => ({
       ...prev,
       // El link de Drive sale solo de la pieza, en el formato que toca.
-      [p.id]: { fecha: mananaISO(), hora: "", tipo, linkDrive: linkSegunFormato(p.links_drive, tipo) },
+      [p.id]: { fecha: mananaISO(), hora: "", tipo, linkDrive: linkSegunFormato(p.links_drive, tipo), quitar: true },
     }));
   }
 
-  function cambiarParrilla(id: string, campo: keyof FormParrilla, valor: string) {
+  function cambiarParrilla(id: string, campo: keyof FormParrilla, valor: string | boolean) {
     setAgregando((prev) => ({ ...prev, [id]: { ...prev[id], [campo]: valor } }));
+  }
+
+  // Sacar una pieza de la pantalla de aprobación (o devolverla). No se borra:
+  // queda en "Ya en la parrilla" y se puede volver a agregar a la parrilla.
+  async function archivar(id: string, valor: boolean) {
+    try {
+      const data = await api(`/api/portal-admin/clientes/${tenantId}/piezas/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({ archivada: valor }),
+      });
+      setPiezas((prev) => prev.map((p) => (p.id === id ? data.pieza : p)));
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudo cambiar.");
+    }
   }
 
   // Al cambiar el formato, el link de Drive sigue al formato (Historia → 9:16,
@@ -461,6 +480,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
       });
       setParrilla((prev) => ({ ...prev, [p.id]: [...(prev[p.id] ?? []), data.contenido] }));
       cerrarParrilla(p.id);
+      if (form.quitar && !p.archivada_en) await archivar(p.id, true);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo pasar a la parrilla.");
     }
@@ -476,12 +496,20 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
     }
   }
 
+  // Lo que ya salió de aprobación (pasó a la parrilla) se ve aparte, para que
+  // la pantalla no se llene de piezas que ya están resueltas.
+  const archivadas = useMemo(() => piezas.filter((p) => p.archivada_en), [piezas]);
+  const visibles = useMemo(
+    () => piezas.filter((p) => (verArchivadas ? p.archivada_en : !p.archivada_en)),
+    [piezas, verArchivadas]
+  );
+
   // Fase (en el orden del flujo) y, dentro de cada fase, entrega. El orden lo
   // pone FASES_PIEZA, no la base: por SQL saldría alfabético.
   const porFase = useMemo(
     () =>
       FASES_PIEZA.map((f) => {
-        const deLaFase = piezas.filter((p) => p.fase === f);
+        const deLaFase = visibles.filter((p) => p.fase === f);
         const mapa = new Map<string, Pieza[]>();
         deLaFase.forEach((p) => {
           const lista = mapa.get(p.entrega) ?? [];
@@ -490,12 +518,13 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
         });
         return { fase: f, total: deLaFase.length, entregas: Array.from(mapa.entries()) };
       }),
-    [piezas]
+    [visibles]
   );
 
+  // Los conteos son de lo que sigue en aprobación.
   const conteo = useMemo(() => {
     const c: Record<EstadoPieza, number> = { pendiente: 0, aprobada: 0, rechazada: 0 };
-    piezas.forEach((p) => c[p.estado]++);
+    piezas.filter((p) => !p.archivada_en).forEach((p) => c[p.estado]++);
     return c;
   }, [piezas]);
 
@@ -736,21 +765,45 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
       </section>
 
       {piezas.length > 0 && (
-        <div className="flex flex-wrap gap-2 text-xs">
-          {ESTADOS_PIEZA.map((e) => (
-            <span
-              key={e}
-              className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 font-semibold text-muted"
-            >
-              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: ESTADO_COLOR[e] }} aria-hidden />
-              {ESTADO_LABEL[e]} · {conteo[e]}
-            </span>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {!verArchivadas &&
+            ESTADOS_PIEZA.map((e) => (
+              <span
+                key={e}
+                className="flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 font-semibold text-muted"
+              >
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: ESTADO_COLOR[e] }} aria-hidden />
+                {ESTADO_LABEL[e]} · {conteo[e]}
+              </span>
+            ))}
+          <button
+            type="button"
+            onClick={() => setVerArchivadas((v) => !v)}
+            aria-pressed={verArchivadas}
+            className={`rounded-full border px-3 py-1.5 font-semibold ${
+              verArchivadas ? "border-foreground bg-foreground text-background" : "border-border text-muted hover:text-foreground"
+            }`}
+          >
+            {verArchivadas ? "← Volver a las piezas para aprobar" : `Ya en la parrilla · ${archivadas.length}`}
+          </button>
         </div>
+      )}
+
+      {verArchivadas && (
+        <p className="max-w-prose text-xs text-muted">
+          Estas piezas ya salieron de la pantalla de aprobación (el cliente tampoco las ve ahí). Se pueden volver a
+          agregar a la parrilla o devolver a aprobación.
+        </p>
       )}
 
       {piezas.length === 0 ? (
         <p className="text-sm text-muted">Todavía no has subido ninguna pieza para este cliente.</p>
+      ) : visibles.length === 0 ? (
+        <p className="text-sm text-muted">
+          {verArchivadas
+            ? "Ninguna pieza ha salido de aprobación todavía."
+            : "No queda nada en aprobación: todo lo decidido ya pasó a la parrilla."}
+        </p>
       ) : (
         porFase.map(({ fase: f, total, entregas }) => (
           <section key={f} className="flex flex-col gap-3">
@@ -1011,6 +1064,17 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                                     className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground"
                                   />
                                 </label>
+                                {!p.archivada_en && (
+                                  <label className="flex items-center gap-1.5 self-center text-muted">
+                                    <input
+                                      type="checkbox"
+                                      checked={agregando[p.id].quitar}
+                                      onChange={(ev) => cambiarParrilla(p.id, "quitar", ev.target.checked)}
+                                      className="h-4 w-4"
+                                    />
+                                    Quitar de aprobación
+                                  </label>
+                                )}
                                 <button
                                   type="submit"
                                   disabled={guardandoParrilla === p.id}
@@ -1070,7 +1134,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                               {p.nota ? "Editar comentario" : "Comentar"}
                             </button>
                           )}
-                          {p.estado !== "pendiente" && (
+                          {p.estado !== "pendiente" && !p.archivada_en && (
                             <button
                               type="button"
                               onClick={() => devolverAPendiente(p.id)}
@@ -1078,6 +1142,25 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                             >
                               Volver a por revisar
                             </button>
+                          )}
+                          {p.archivada_en ? (
+                            <button
+                              type="button"
+                              onClick={() => archivar(p.id, false)}
+                              className="rounded-lg border border-border px-2.5 py-1.5 font-semibold text-muted hover:text-foreground"
+                            >
+                              Devolver a aprobación
+                            </button>
+                          ) : (
+                            p.estado !== "pendiente" && (
+                              <button
+                                type="button"
+                                onClick={() => archivar(p.id, true)}
+                                className="rounded-lg border border-border px-2.5 py-1.5 font-semibold text-muted hover:text-foreground"
+                              >
+                                Quitar de aprobación
+                              </button>
+                            )
                           )}
                           <button
                             type="button"
