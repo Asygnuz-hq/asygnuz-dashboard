@@ -17,7 +17,14 @@ import { FORMATOS, diaCorto, fechaCorta, horaCorta } from "@/components/portal/p
 import { MediaPieza, type Lamina } from "@/components/portal/MediaPieza";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
 import { ESTADOS_PIEZA, FASES_PIEZA } from "@/lib/portal/schemas";
-import { MAXIMO_LAMINAS, TAMANO_MAXIMO_PIEZA, rutasDePieza, tipoDeRuta } from "@/lib/portal/piezasArchivos";
+import {
+  MAXIMO_LAMINAS,
+  TAMANO_MAXIMO_PIEZA,
+  linkSegunFormato,
+  rutasDePieza,
+  tipoDeRuta,
+  type LinksDrive,
+} from "@/lib/portal/piezasArchivos";
 import { createClient } from "@/lib/supabase/client";
 
 type EstadoPieza = (typeof ESTADOS_PIEZA)[number];
@@ -33,6 +40,8 @@ type Pieza = {
   storage_path: string;
   // Láminas 2..N de un carrusel (la portada es storage_path).
   extras?: string[] | null;
+  // Dónde está en Drive, por formato ("9x16", "4x5").
+  links_drive?: LinksDrive | null;
   formato: string | null;
   nota: string | null;
   estado: EstadoPieza;
@@ -129,6 +138,8 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
   const [parrillaActiva, setParrillaActiva] = useState(true);
   const [agregando, setAgregando] = useState<Record<string, FormParrilla>>({});
   const [guardandoParrilla, setGuardandoParrilla] = useState<string | null>(null);
+  // Links de Drive que se están editando (id → borrador por formato).
+  const [linksEditando, setLinksEditando] = useState<Record<string, { "9x16": string; "4x5": string }>>({});
 
   // Las miniaturas de la tanda ocupan memoria del navegador hasta que se
   // liberan: al subirlas, al quitarlas o al salir de la página.
@@ -375,12 +386,54 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
           : FORMATO_POR_DESTINO[destino] ?? "Post";
     setAgregando((prev) => ({
       ...prev,
-      [p.id]: { fecha: mananaISO(), hora: "", tipo, linkDrive: "" },
+      // El link de Drive sale solo de la pieza, en el formato que toca.
+      [p.id]: { fecha: mananaISO(), hora: "", tipo, linkDrive: linkSegunFormato(p.links_drive, tipo) },
     }));
   }
 
   function cambiarParrilla(id: string, campo: keyof FormParrilla, valor: string) {
     setAgregando((prev) => ({ ...prev, [id]: { ...prev[id], [campo]: valor } }));
+  }
+
+  // Al cambiar el formato, el link de Drive sigue al formato (Historia → 9:16,
+  // el resto → 4:5), salvo que lo hayan cambiado a mano.
+  function cambiarFormatoParrilla(p: Pieza, tipo: string) {
+    setAgregando((prev) => {
+      const actual = prev[p.id];
+      const automatico = linkSegunFormato(p.links_drive, actual.tipo);
+      const linkDrive = !actual.linkDrive || actual.linkDrive === automatico ? linkSegunFormato(p.links_drive, tipo) : actual.linkDrive;
+      return { ...prev, [p.id]: { ...actual, tipo, linkDrive } };
+    });
+  }
+
+  function abrirLinks(p: Pieza) {
+    setLinksEditando((prev) => ({
+      ...prev,
+      [p.id]: { "9x16": p.links_drive?.["9x16"] ?? "", "4x5": p.links_drive?.["4x5"] ?? "" },
+    }));
+  }
+
+  function cerrarLinks(id: string) {
+    setLinksEditando((prev) => {
+      const copia = { ...prev };
+      delete copia[id];
+      return copia;
+    });
+  }
+
+  async function guardarLinks(id: string) {
+    const borrador = linksEditando[id];
+    if (!borrador) return;
+    try {
+      const data = await api(`/api/portal-admin/clientes/${tenantId}/piezas/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({ linksDrive: { "9x16": borrador["9x16"].trim(), "4x5": borrador["4x5"].trim() } }),
+      });
+      setPiezas((prev) => prev.map((p) => (p.id === id ? data.pieza : p)));
+      cerrarLinks(id);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "No se pudieron guardar los links de Drive.");
+    }
   }
 
   function cerrarParrilla(id: string) {
@@ -808,6 +861,76 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                           </p>
                         )}
 
+                        {p.id in linksEditando ? (
+                          <div className="flex flex-wrap items-end gap-2 text-xs">
+                            <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-muted">
+                              Drive 9:16 (historia)
+                              <input
+                                type="url"
+                                value={linksEditando[p.id]["9x16"]}
+                                onChange={(ev) =>
+                                  setLinksEditando((prev) => ({ ...prev, [p.id]: { ...prev[p.id], "9x16": ev.target.value } }))
+                                }
+                                placeholder="https://drive.google.com/…"
+                                className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground"
+                              />
+                            </label>
+                            <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-muted">
+                              Drive 4:5 (feed)
+                              <input
+                                type="url"
+                                value={linksEditando[p.id]["4x5"]}
+                                onChange={(ev) =>
+                                  setLinksEditando((prev) => ({ ...prev, [p.id]: { ...prev[p.id], "4x5": ev.target.value } }))
+                                }
+                                placeholder="https://drive.google.com/…"
+                                className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => guardarLinks(p.id)}
+                              className="rounded-lg border border-border px-2.5 py-1.5 font-semibold hover:text-foreground"
+                            >
+                              Guardar links
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => cerrarLinks(p.id)}
+                              className="rounded-lg border border-border px-2.5 py-1.5 font-semibold text-muted hover:text-foreground"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <p className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="text-muted">Drive:</span>
+                            {(["9x16", "4x5"] as const).map((f) =>
+                              p.links_drive?.[f] ? (
+                                <a
+                                  key={f}
+                                  href={p.links_drive[f]}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="rounded-full border border-border px-2 py-0.5 font-semibold hover:text-foreground"
+                                >
+                                  {f === "9x16" ? "9:16" : "4:5"} ↗
+                                </a>
+                              ) : null
+                            )}
+                            {!p.links_drive?.["9x16"] && !p.links_drive?.["4x5"] && (
+                              <span className="text-muted">sin links</span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => abrirLinks(p)}
+                              className="font-semibold text-muted underline hover:text-foreground"
+                            >
+                              {p.links_drive?.["9x16"] || p.links_drive?.["4x5"] ? "Editar" : "Agregar links"}
+                            </button>
+                          </p>
+                        )}
+
                         {p.estado === "aprobada" && (
                           <div className="flex flex-col gap-2 rounded-lg border border-border px-2.5 py-2 text-xs">
                             {(parrilla[p.id] ?? []).length > 0 && (
@@ -868,7 +991,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                                   Formato
                                   <select
                                     value={agregando[p.id].tipo}
-                                    onChange={(ev) => cambiarParrilla(p.id, "tipo", ev.target.value)}
+                                    onChange={(ev) => cambiarFormatoParrilla(p, ev.target.value)}
                                     className="rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground"
                                   >
                                     {Object.keys(FORMATOS).map((f) => (
@@ -879,7 +1002,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                                   </select>
                                 </label>
                                 <label className="flex min-w-[220px] flex-1 flex-col gap-1 text-muted">
-                                  Link de Drive (opcional)
+                                  Link de Drive {agregando[p.id].tipo === "Historia" ? "(9:16)" : "(4:5)"}
                                   <input
                                     type="url"
                                     value={agregando[p.id].linkDrive}

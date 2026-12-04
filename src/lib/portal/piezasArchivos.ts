@@ -40,3 +40,22 @@ export function tipoDeRuta(ruta: string): TipoLamina {
 export function rutasDePieza(p: { storage_path: string; extras?: string[] | null }): string[] {
   return [p.storage_path, ...(p.extras ?? [])];
 }
+
+// Dónde está la pieza en Drive, por formato.
+export type LinksDrive = Partial<Record<"9x16" | "4x5", string>>;
+
+// Quita los formatos vacíos ("" en el formulario = borrar ese link).
+export function limpiarLinks(l?: Record<string, string | undefined> | null): LinksDrive {
+  const out: LinksDrive = {};
+  if (l?.["9x16"]) out["9x16"] = l["9x16"];
+  if (l?.["4x5"]) out["4x5"] = l["4x5"];
+  return out;
+}
+
+// La historia se publica en 9:16; post, carrusel, reels y anuncio en 4:5. Si
+// falta el del formato, sirve el otro: mejor un link que ninguno.
+export function linkSegunFormato(links: LinksDrive | null | undefined, formato: string | null | undefined): string {
+  if (!links) return "";
+  const historia = (formato ?? "").toLowerCase().startsWith("historia");
+  return (historia ? links["9x16"] || links["4x5"] : links["4x5"] || links["9x16"]) ?? "";
+}

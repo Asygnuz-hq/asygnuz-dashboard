@@ -7,6 +7,7 @@ import {
   EXTENSION_ARCHIVO as EXTENSION,
   TAMANO_MAXIMO_PIEZA as TAMANO_MAXIMO,
   TIPOS_ARCHIVO as TIPOS,
+  limpiarLinks,
   rutasDePieza,
   tipoDeRuta,
 } from "@/lib/portal/piezasArchivos";
@@ -81,7 +82,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
 async function registrarSubida(request: Request, tenantId: string) {
   const validado = await bodyValido(request, registrarPiezaSchema);
   if (validado instanceof Response) return validado;
-  const { fase, entrega, titulo, formato, nota, rutas } = validado.data;
+  const { fase, entrega, titulo, formato, nota, rutas, linksDrive } = validado.data;
 
   // Solo rutas que pudo haber armado .../piezas/subida para este cliente.
   const patron = new RegExp(`^${tenantId}/piezas/[0-9a-f-]{36}\\.(png|jpg|webp|mp4|mov)$`);
@@ -118,12 +119,21 @@ async function registrarSubida(request: Request, tenantId: string) {
   // Solo los carruseles tocan la columna nueva: así una foto o un video se
   // pueden subir aunque todavía no se haya corrido el SQL del carrusel.
   if (rutas.length > 1) fila.extras = rutas.slice(1);
+  // Igual con los links de Drive: solo se escriben si vienen.
+  const links = limpiarLinks(linksDrive);
+  if (Object.keys(links).length) fila.links_drive = links;
 
   const { data, error } = await admin.from("portal_piezas").insert(fila).select().single();
   if (error) {
     await admin.storage.from("portal-archivos").remove(rutas);
-    const falta = /extras|portal_piezas_tipo_check/.test(error.message);
-    return Response.json({ error: falta ? AVISO_CARRUSEL : error.message }, { status: falta ? 409 : 500 });
+    const faltaCarrusel = /extras|portal_piezas_tipo_check/.test(error.message);
+    const faltaLinks = /links_drive/.test(error.message);
+    const aviso = faltaCarrusel
+      ? AVISO_CARRUSEL
+      : faltaLinks
+        ? "Para guardar links de Drive falta correr supabase/schema-portal-piezas-links-drive.sql en Supabase."
+        : error.message;
+    return Response.json({ error: aviso }, { status: faltaCarrusel || faltaLinks ? 409 : 500 });
   }
   return Response.json({ pieza: data });
 }

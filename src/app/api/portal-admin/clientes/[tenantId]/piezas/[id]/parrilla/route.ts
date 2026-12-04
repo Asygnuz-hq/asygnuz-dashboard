@@ -3,6 +3,7 @@ import { requireAsygnuzAdmin } from "@/lib/portal/adminAuth";
 import { tenantIdValido } from "@/lib/portal/tenantId";
 import { bodyValido } from "@/lib/api/validarBody";
 import { agregarPiezaAParrillaSchema } from "@/lib/portal/schemas";
+import { linkSegunFormato, type LinksDrive } from "@/lib/portal/piezasArchivos";
 
 // Para qué aprobó el cliente la pieza → cómo se llama eso en la parrilla
 // (catálogos FORMATOS y USOS de components/portal/parrilla/tipos.ts).
@@ -43,7 +44,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
   const admin = createAdminClient();
   const { data: pieza, error: errorPieza } = await admin
     .from("portal_piezas")
-    .select("id, titulo, estado, fase, tipo, destinos, decidido_en")
+    // "*" y no una lista: links_drive no existe hasta correr su SQL.
+    .select("*")
     .eq("id", id)
     .eq("tenant_id", tenantId)
     .maybeSingle();
@@ -98,7 +100,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
       estado: "por_publicar",
       aprobacion_cliente: "aprobado",
       visible_cliente: true,
-      link_drive: linkDrive || null,
+      // Si no lo escribieron, el link de Drive de la pieza en ese formato.
+      link_drive: linkDrive || linkSegunFormato(pieza.links_drive as LinksDrive | null, formato) || null,
       copy: copy || null,
       notas: `Aprobada por el cliente en el portal${aprobada ? ` el ${aprobada}` : ""}.`,
       orden: count ?? 0,

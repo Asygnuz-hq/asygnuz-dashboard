@@ -3,7 +3,7 @@ import { requireAsygnuzAdmin } from "@/lib/portal/adminAuth";
 import { tenantIdValido } from "@/lib/portal/tenantId";
 import { bodyValido } from "@/lib/api/validarBody";
 import { actualizarPiezaSchema } from "@/lib/portal/schemas";
-import { rutasDePieza } from "@/lib/portal/piezasArchivos";
+import { limpiarLinks, rutasDePieza } from "@/lib/portal/piezasArchivos";
 
 export async function PUT(request: Request, { params }: { params: Promise<{ tenantId: string; id: string }> }) {
   const { tenantId, id } = await params;
@@ -15,7 +15,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ tena
 
   const validado = await bodyValido(request, actualizarPiezaSchema);
   if (validado instanceof Response) return validado;
-  const { fase, entrega, titulo, formato, nota, orden, estado } = validado.data;
+  const { fase, entrega, titulo, formato, nota, orden, estado, linksDrive } = validado.data;
 
   const cambios: Record<string, unknown> = {};
   if (fase !== undefined) cambios.fase = fase;
@@ -24,6 +24,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ tena
   if (formato !== undefined) cambios.formato = formato || null;
   if (nota !== undefined) cambios.nota = nota || null;
   if (orden !== undefined) cambios.orden = orden;
+  if (linksDrive !== undefined) cambios.links_drive = limpiarLinks(linksDrive);
   if (estado !== undefined) {
     cambios.estado = estado;
     // Devolver una pieza a pendiente borra la decisión anterior: si no, el
@@ -47,7 +48,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ tena
     .select()
     .maybeSingle();
 
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  if (error) {
+    // links_drive no existe hasta correr supabase/schema-portal-piezas-links-drive.sql.
+    const falta = /links_drive/.test(error.message);
+    return Response.json(
+      { error: falta ? "Para guardar links de Drive falta correr supabase/schema-portal-piezas-links-drive.sql en Supabase." : error.message },
+      { status: falta ? 409 : 500 }
+    );
+  }
   if (!data) return Response.json({ error: "No encontrada." }, { status: 404 });
   return Response.json({ pieza: data });
 }

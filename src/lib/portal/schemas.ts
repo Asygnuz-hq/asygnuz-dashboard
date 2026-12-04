@@ -193,6 +193,10 @@ export const crearPiezaSchema = z.object({
   nota: textoOpcional(500),
 });
 
+// Links de Drive de una pieza por formato ("" borra ese formato).
+const linkDrive = z.string().trim().url("URL inválida").max(500).optional().or(z.literal(""));
+export const linksDriveSchema = z.object({ "9x16": linkDrive, "4x5": linkDrive });
+
 // Paso 1 de la subida directa: pedir una URL firmada por archivo.
 export const pedirSubidaPiezaSchema = z.object({
   archivos: z
@@ -205,6 +209,7 @@ export const pedirSubidaPiezaSchema = z.object({
 // video; varias = carrusel, en ese orden (la primera es la portada).
 export const registrarPiezaSchema = crearPiezaSchema.extend({
   rutas: z.array(z.string().trim().max(200)).min(1).max(MAXIMO_LAMINAS),
+  linksDrive: linksDriveSchema.optional(),
 });
 
 export const actualizarPiezaSchema = z.object({
@@ -218,4 +223,7 @@ export const actualizarPiezaSchema = z.object({
   // Deja al equipo devolver una pieza a "pendiente" después de subir el
   // ajuste que pidió el cliente.
   estado: z.enum(ESTADOS_PIEZA).optional(),
+  // Dónde está la pieza en Drive, por formato. Al pasarla a la parrilla se
+  // usa el del formato elegido (Historia → 9x16; el resto → 4x5).
+  linksDrive: linksDriveSchema.optional(),
 });
