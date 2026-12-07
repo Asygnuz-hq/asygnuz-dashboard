@@ -116,6 +116,26 @@ export async function getKaneoConfigForCurrentUser(fuenteId?: string): Promise<{
   };
 }
 
+// Para procesos sin sesión (n8n, crons) que actúan en nombre de un tenant
+// fijado en el servidor, nunca por un id que mande el llamador.
+export async function getKaneoConfigForTenant(tenantId: string): Promise<{
+  config: KaneoConfig;
+  workspaceId: string;
+}> {
+  const { data: kaneoRow } = await createAdminClient()
+    .from("tenant_kaneo")
+    .select("kaneo_api_url, kaneo_workspace_id, kaneo_api_key")
+    .eq("tenant_id", tenantId)
+    .maybeSingle();
+  if (!kaneoRow) {
+    throw new KaneoConfigError("Este tenant no tiene Kaneo configurado", 404);
+  }
+  return {
+    config: { apiUrl: kaneoRow.kaneo_api_url, apiKey: kaneoRow.kaneo_api_key },
+    workspaceId: kaneoRow.kaneo_workspace_id,
+  };
+}
+
 // Las fuentes de Kaneo que el tenant de la sesión puede consultar: siempre
 // el Kaneo principal + las adicionales registradas. Sin api keys.
 export async function listKaneoFuentes(): Promise<KaneoFuente[]> {

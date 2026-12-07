@@ -1,0 +1,68 @@
+// Cliente mínimo de Evolution API (v2), el puente con el número de WhatsApp
+// del asistente. Corre solo en servidor: la API key nunca llega al navegador.
+// Rutas según la documentación de Evolution v2; si se cambia de versión,
+// revisar /message/sendText, /message/sendReaction y /group/findGroupInfos.
+
+type ClaveMensaje = { remoteJid: string; fromMe: boolean; id: string; participant?: string };
+
+function config() {
+  const url = process.env.EVOLUTION_API_URL;
+  const apiKey = process.env.EVOLUTION_API_KEY;
+  const instancia = process.env.EVOLUTION_INSTANCIA;
+  if (!url || !apiKey || !instancia) {
+    throw new Error("Faltan EVOLUTION_API_URL, EVOLUTION_API_KEY o EVOLUTION_INSTANCIA.");
+  }
+  return { url: url.replace(/\/$/, ""), apiKey, instancia: encodeURIComponent(instancia) };
+}
+
+async function evolutionFetch<T>(ruta: string, init: { method: "GET" | "POST"; body?: unknown }): Promise<T> {
+  const { url, apiKey } = config();
+  const res = await fetch(`${url}${ruta}`, {
+    method: init.method,
+    headers: { apikey: apiKey, ...(init.body ? { "Content-Type": "application/json" } : {}) },
+    body: init.body ? JSON.stringify(init.body) : undefined,
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const detalle = await res.text().catch(() => "");
+    console.error(`[evolution] ${init.method} ${ruta} -> HTTP ${res.status}: ${detalle.slice(0, 300)}`);
+    throw new Error(`Evolution respondió HTTP ${res.status}`);
+  }
+  return (await res.json().catch(() => ({}))) as T;
+}
+
+// WhatsApp corta mensajes muy largos; se manda en partes si hace falta.
+export async function enviarTexto(jid: string, texto: string): Promise<string | null> {
+  const { instancia } = config();
+  const partes = texto.match(/[\s\S]{1,3500}(?=\s|$)|[\s\S]{1,3500}/g) ?? [texto];
+  let ultimoId: string | null = null;
+  for (const parte of partes) {
+    const r = await evolutionFetch<{ key?: { id?: string } }>(`/message/sendText/${instancia}`, {
+      method: "POST",
+      body: { number: jid, text: parte.trim() },
+    });
+    ultimoId = r.key?.id ?? ultimoId;
+  }
+  return ultimoId;
+}
+
+export async function reaccionar(clave: ClaveMensaje, emoji: string): Promise<void> {
+  const { instancia } = config();
+  await evolutionFetch(`/message/sendReaction/${instancia}`, {
+    method: "POST",
+    body: { key: clave, reaction: emoji },
+  });
+}
+
+export async function nombreDeGrupo(jid: string): Promise<string | null> {
+  try {
+    const { instancia } = config();
+    const r = await evolutionFetch<{ subject?: string }>(
+      `/group/findGroupInfos/${instancia}?groupJid=${encodeURIComponent(jid)}`,
+      { method: "GET" }
+    );
+    return r.subject?.trim() || null;
+  } catch {
+    return null;
+  }
+}

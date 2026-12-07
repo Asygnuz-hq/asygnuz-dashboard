@@ -1,0 +1,51 @@
+# Evolution API: el puente entre el número de WhatsApp del asistente y el dashboard.
+# Va en el servidor kaneo-server-us, junto a n8n:
+#   /home/juanmanuel/automation-deploy/evolution/docker-compose.yml
+# Usa el Postgres de n8n (base "evolution") y la red de Caddy para salir por HTTPS.
+# Antes de subir: confirma la etiqueta de la imagen en Docker Hub (evoapicloud/evolution-api)
+# y los nombres de variables en el .env.example oficial de esa versión.
+
+services:
+  evolution_api:
+    image: evoapicloud/evolution-api:v2.3.7
+    container_name: evolution_api
+    restart: unless-stopped
+    # El servidor tiene 4 GB y ya corre Kaneo, n8n y EspoCRM: tope de memoria.
+    mem_limit: 512m
+    env_file: .env
+    environment:
+      SERVER_TYPE: http
+      SERVER_PORT: 8080
+      DATABASE_ENABLED: "true"
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_CLIENT_NAME: evolution_asygnuz
+      # El dashboard guarda los mensajes; Evolution solo guarda la sesión.
+      # Así no se llena el disco (hoy al 81 %).
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "false"
+      DATABASE_SAVE_MESSAGE_UPDATE: "false"
+      DATABASE_SAVE_DATA_CONTACTS: "false"
+      DATABASE_SAVE_DATA_CHATS: "false"
+      DATABASE_SAVE_DATA_LABELS: "false"
+      DATABASE_SAVE_DATA_HISTORIC: "false"
+      CACHE_REDIS_ENABLED: "false"
+      CACHE_LOCAL_ENABLED: "true"
+      DEL_INSTANCE: "false"
+      LOG_LEVEL: ERROR,WARN
+      LANGUAGE: es
+    volumes:
+      - evolution_instances:/evolution/instances
+    networks:
+      - automation-deploy_automation_network
+      - kaneo-deploy_kaneo_network
+
+volumes:
+  evolution_instances:
+
+networks:
+  # Para llegar a n8n_postgres.
+  automation-deploy_automation_network:
+    external: true
+  # Para que Caddy lo publique con HTTPS.
+  kaneo-deploy_kaneo_network:
+    external: true

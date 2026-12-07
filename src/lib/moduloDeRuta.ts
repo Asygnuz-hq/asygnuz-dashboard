@@ -22,6 +22,9 @@ const RUTA_A_MODULO: { prefix: string; modulo: Modulo }[] = [
   { prefix: "/requisitos", modulo: "operacion" },
   { prefix: "/tablero", modulo: "operacion" },
   { prefix: "/kaneo", modulo: "operacion" },
+  { prefix: "/aprobaciones", modulo: "operacion" },
+  { prefix: "/asistente", modulo: "operacion" },
+  { prefix: "/whatsapp", modulo: "operacion" },
   // /portal-admin es interna de ASYGNUZ (gestión de portales de clientes de
   // Growth) — mapea a Operación para pasar el filtro base; el flag propio
   // "portal_admin" (como analitica) se exige aparte en el middleware.

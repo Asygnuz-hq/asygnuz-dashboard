@@ -1,0 +1,121 @@
+{
+  "name": "reuniones-drive",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyX",
+              "value": 5,
+              "unit": "minutes"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "mode": "url",
+          "value": "PEGA_AQUI_EL_LINK_DE_LA_CARPETA_DE_REUNIONES"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "b1f0c0de-0001-4a00-9000-000000000001",
+      "name": "Nueva reunión en Drive",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Solo pasan archivos con texto: Google Docs (transcripciones de Meet o\n// exportes de Fathom), .txt, .vtt y .md. Videos y audios se ignoran:\n// Claude necesita la transcripción, no la grabación.\nconst TIPOS = [\n  'application/vnd.google-apps.document',\n  'text/plain',\n  'text/vtt',\n  'text/markdown',\n];\nreturn $input.all()\n  .filter((i) => TIPOS.includes(i.json.mimeType) || /\\.(txt|vtt|md)$/i.test(i.json.name || ''))\n  .map((i) => ({\n    json: {\n      id: i.json.id,\n      titulo: (i.json.name || 'Reunión').replace(/\\.(txt|vtt|md)$/i, ''),\n      fecha: (i.json.createdTime || new Date().toISOString()).slice(0, 10),\n      enlace: i.json.webViewLink || null,\n    },\n  }));"
+      },
+      "id": "b1f0c0de-0002-4a00-9000-000000000002",
+      "name": "Preparar datos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "options": {
+          "googleFileConversion": {
+            "conversion": {
+              "docsToFormat": "text/plain"
+            }
+          }
+        }
+      },
+      "id": "b1f0c0de-0003-4a00-9000-000000000003",
+      "name": "Descargar como texto",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "destinationKey": "transcripcion",
+        "options": {}
+      },
+      "id": "b1f0c0de-0004-4a00-9000-000000000004",
+      "name": "Leer texto",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [720, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env['DASHBOARD_URL'] }}/api/reuniones/ingresar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env['REUNIONES_N8N_SECRET'] }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ titulo: $('Preparar datos').item.json.titulo, fecha: $('Preparar datos').item.json.fecha, origen: 'drive', origen_id: $('Preparar datos').item.json.id, enlace: $('Preparar datos').item.json.enlace, transcripcion: $json.transcripcion }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "b1f0c0de-0005-4a00-9000-000000000005",
+      "name": "Enviar al dashboard",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Nueva reunión en Drive": {
+      "main": [[{ "node": "Preparar datos", "type": "main", "index": 0 }]]
+    },
+    "Preparar datos": {
+      "main": [[{ "node": "Descargar como texto", "type": "main", "index": 0 }]]
+    },
+    "Descargar como texto": {
+      "main": [[{ "node": "Leer texto", "type": "main", "index": 0 }]]
+    },
+    "Leer texto": {
+      "main": [[{ "node": "Enviar al dashboard", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

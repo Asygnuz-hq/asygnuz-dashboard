@@ -63,3 +63,18 @@ Este directorio contiene los flujos listos para importar en la instancia de n8n 
    - `messaging_postbacks` (Clics en botones)
 
 > **Actualización (2026-10-15):** n8n bloquea `require('crypto')` en los nodos Code (task runners). Por eso el flujo `instagram-meta` ya **no valida la firma**: recupera el cuerpo original desde `binary.data` (opción Raw Body), lo reenvía **byte por byte** (HTTP Request con `contentType: raw`) junto con `x-hub-signature-256`, y el dashboard (`/api/bandeja/procesar-evento`) valida la firma en tiempo constante, fallando cerrado. Avisos sin firma se rechazan con 401 en n8n.
+
+---
+
+## 6. Flujo de reuniones (`reuniones-drive.json`)
+
+Vigila la carpeta de Drive donde quedan las reuniones. Cada 5 minutos revisa si hay un archivo nuevo con texto (Google Doc, .txt, .vtt o .md; los videos se ignoran), lo descarga como texto y lo manda a `POST /api/reuniones/ingresar`. El dashboard guarda la transcripción, Claude arma el acta y las tareas propuestas, y todo queda en `/aprobaciones` para que el PM apruebe. n8n nunca escribe en Kaneo.
+
+**Para activarlo:**
+1. Importa `n8n/reuniones-drive.json`.
+2. En el nodo **Nueva reunión en Drive**, pega el link de la carpeta de reuniones y conecta la credencial de Google Drive (la misma en **Descargar como texto**).
+3. Variables en n8n: `DASHBOARD_URL` (ya existe) y `REUNIONES_N8N_SECRET`.
+4. Variables en Vercel: `REUNIONES_N8N_SECRET` (idéntica a la de n8n) y `ANTHROPIC_API_KEY`.
+5. Corre `supabase/schema-propuestas-ia.sql` en Supabase y marca con `aprueba_propuestas = true` a quien aprueba.
+
+La misma reunión no entra dos veces: el dashboard la reconoce por el id del archivo.

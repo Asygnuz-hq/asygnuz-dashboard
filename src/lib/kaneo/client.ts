@@ -249,7 +249,16 @@ export async function removeProjectMember(
 export async function createTask(
   config: KaneoConfig,
   projectId: string,
-  input: { title: string; description?: string; status: string; priority?: string }
+  input: {
+    title: string;
+    description?: string;
+    status: string;
+    priority?: string;
+    // userId = responsable (id de usuario de Kaneo).
+    userId?: string;
+    // ISO; Kaneo la parsea con new Date().
+    dueDate?: string;
+  }
 ): Promise<KaneoTask> {
   return kaneoFetch<KaneoTask>(config, `/api/task/${idSeguro(projectId)}`, {
     method: "POST",
@@ -258,6 +267,8 @@ export async function createTask(
       description: input.description ?? "",
       status: input.status,
       priority: input.priority ?? "no-priority",
+      ...(input.userId ? { userId: input.userId } : {}),
+      ...(input.dueDate ? { dueDate: input.dueDate } : {}),
     },
   });
 }

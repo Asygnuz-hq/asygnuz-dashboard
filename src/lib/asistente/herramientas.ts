@@ -1,0 +1,348 @@
+import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
+// Los helpers de herramientas del SDK trabajan con zod v4 (ver extraccion.ts).
+import { z } from "zod/v4";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  fetchForecast,
+  fetchProjects,
+  fetchProjectTasks,
+  type KaneoConfig,
+} from "@/lib/kaneo/client";
+import { getKaneoConfigForTenant } from "@/lib/kaneo/tenant-config";
+import { fetchInsights, fetchMonedaCuentaAnuncios, type MetaConexion } from "@/lib/meta/client";
+import { contextoKaneo } from "@/lib/propuestas/procesar";
+import { fechaValida } from "@/lib/propuestas/schemas";
+
+// Qué datos puede tocar el asistente. Lo decide el servidor según quién
+// pregunta y desde dónde (dashboard, chat 1 a 1 o grupo); nunca el modelo.
+// En un grupo de cliente no existe ninguna herramienta que lea datos de otro
+// cliente o del equipo: el bloqueo no depende de que la IA obedezca.
+export type Alcance =
+  | { tipo: "interno"; rol: "admin" | "pm" | "equipo"; kaneoUserId: string | null }
+  | {
+      tipo: "cliente";
+      clienteNombre: string;
+      metaConexionId: string | null;
+      tenantClienteId: string | null;
+    };
+
+export type ContextoAsistente = {
+  // Tenant de ASYGNUZ (la agencia), dueño de Kaneo, reuniones y propuestas.
+  tenantId: string;
+  alcance: Alcance;
+  origenPropuesta: "chat" | "whatsapp";
+  // Lectura de conexiones de Meta: con la sesión en el dashboard, o por el
+  // tenant de ASYGNUZ desde WhatsApp (no hay sesión).
+  meta: {
+    listar: () => Promise<MetaConexion[]>;
+    leer: (id: string) => Promise<MetaConexion | null>;
+  };
+};
+
+// Una herramienta que falla le devuelve el motivo al modelo en vez de cortar
+// la conversación: así puede decirle a la persona qué no pudo consultar.
+async function seguro(nombre: string, fn: () => Promise<string>): Promise<string> {
+  try {
+    return await fn();
+  } catch (err) {
+    console.error(`[asistente] ${nombre}`, err);
+    return `No pude consultar esto (${nombre}). Dile a la persona que falló y sigue con lo que tengas.`;
+  }
+}
+
+const numero = (v: string | undefined) => (v === undefined ? null : Number(v));
+
+async function resumenPauta(conexion: MetaConexion, desde?: string, hasta?: string): Promise<string> {
+  if (!conexion.ad_account_id) return `${conexion.cliente_nombre} no tiene cuenta de anuncios conectada.`;
+  const conFechas = fechaValida(desde) && fechaValida(hasta);
+  const [filas, moneda] = await Promise.all([
+    fetchInsights(conexion, conFechas ? { since: desde, until: hasta } : {}),
+    fetchMonedaCuentaAnuncios(conexion),
+  ]);
+  return JSON.stringify({
+    cliente: conexion.cliente_nombre,
+    moneda,
+    periodo: conFechas ? { desde, hasta } : "últimos 30 días",
+    campanas: filas.map((f) => ({
+      campana: f.campaign_name,
+      gasto: numero(f.spend),
+      alcance: numero(f.reach),
+      impresiones: numero(f.impressions),
+      clics: numero(f.clicks),
+      ctr: numero(f.ctr),
+      cpc: numero(f.cpc),
+      cpm: numero(f.cpm),
+      frecuencia: numero(f.frequency),
+      acciones: (f.actions ?? [])
+        .filter((a) => Number(a.value) > 0)
+        .slice(0, 8)
+        .map((a) => ({ tipo: a.action_type, valor: Number(a.value) })),
+    })),
+  });
+}
+
+const periodo = {
+  desde: z.string().optional().describe("AAAA-MM-DD"),
+  hasta: z.string().optional().describe("AAAA-MM-DD"),
+};
+
+export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas: string[]) {
+  let kaneo: Promise<{ config: KaneoConfig; workspaceId: string }> | null = null;
+  const kaneoDelTenant = () => (kaneo ??= getKaneoConfigForTenant(ctx.tenantId));
+
+  async function guardarPropuesta(t: {
+    titulo: string;
+    descripcion: string;
+    proyecto_id?: string | null;
+    responsable_id?: string | null;
+    fecha_limite?: string | null;
+    prioridad?: "no-priority" | "low" | "medium" | "high" | "urgent";
+  }) {
+    if (!t.titulo.trim()) return "Falta el título.";
+    const { proyectos, personas } = await contextoKaneo(ctx.tenantId);
+    const { error } = await createAdminClient()
+      .from("ia_propuestas")
+      .insert({
+        tenant_id: ctx.tenantId,
+        origen: ctx.origenPropuesta,
+        titulo: t.titulo.trim().slice(0, 200),
+        descripcion: t.descripcion.trim().slice(0, 2000),
+        kaneo_project_id: proyectos.some((p) => p.id === t.proyecto_id) ? t.proyecto_id : null,
+        kaneo_user_id: personas.some((p) => p.id === t.responsable_id) ? t.responsable_id : null,
+        fecha_limite: fechaValida(t.fecha_limite) ? t.fecha_limite : null,
+        prioridad: t.prioridad ?? "no-priority",
+      });
+    if (error) throw error;
+    propuestasCreadas.push(t.titulo.trim());
+    return "Listo: quedó en la bandeja de aprobaciones. Aún no está en Kaneo; el PM la revisa.";
+  }
+
+  // ---------- Grupo o chat de un cliente: solo sus datos ----------
+  if (ctx.alcance.tipo === "cliente") {
+    const alcance = ctx.alcance;
+
+    const pautaDeLaMarca = betaZodTool({
+      name: "pauta_de_la_marca",
+      description: `Resultados de Meta Ads de ${alcance.clienteNombre} por campaña. Sin fechas, trae los últimos 30 días.`,
+      inputSchema: z.object(periodo),
+      run: ({ desde, hasta }) =>
+        seguro("pauta_de_la_marca", async () => {
+          if (!alcance.metaConexionId) return "Este grupo no tiene una cuenta de Meta asociada.";
+          const conexion = await ctx.meta.leer(alcance.metaConexionId);
+          if (!conexion) return "No encontré la cuenta de Meta de esta marca.";
+          return resumenPauta(conexion, desde, hasta);
+        }),
+    });
+
+    const estadoDePiezas = betaZodTool({
+      name: "estado_de_piezas",
+      description: `Piezas de contenido de ${alcance.clienteNombre} en el portal: título, estado (grabación, revisión, edición, publicado) y fecha de publicación.`,
+      inputSchema: z.object({}),
+      run: () =>
+        seguro("estado_de_piezas", async () => {
+          if (!alcance.tenantClienteId) return "Este grupo no tiene un portal de cliente asociado.";
+          const { data, error } = await createAdminClient()
+            .from("portal_contenido")
+            .select("titulo, tipo, estado, fecha_publicacion")
+            .eq("tenant_id", alcance.tenantClienteId)
+            .eq("visible_cliente", true)
+            .order("fecha_publicacion", { ascending: true, nullsFirst: false })
+            .limit(60);
+          if (error) throw error;
+          return JSON.stringify(data ?? []);
+        }),
+    });
+
+    const anotarPedido = betaZodTool({
+      name: "anotar_pedido",
+      description:
+        "Anota un pedido del cliente (un cambio, una pieza, algo que el equipo debe hacer). Queda para que el equipo lo revise; no promete fechas.",
+      inputSchema: z.object({
+        titulo: z.string().describe("Empieza con un verbo en infinitivo, máximo 80 caracteres"),
+        descripcion: z.string().describe("Lo que pidió el cliente, en sus palabras, máximo 3 líneas"),
+      }),
+      run: (t) =>
+        seguro("anotar_pedido", () =>
+          guardarPropuesta({ titulo: t.titulo, descripcion: `${alcance.clienteNombre}: ${t.descripcion}` })
+        ),
+    });
+
+    return [pautaDeLaMarca, estadoDePiezas, anotarPedido];
+  }
+
+  // ---------- Equipo interno ----------
+  const alcance = ctx.alcance;
+  const veDinero = alcance.rol === "admin" || alcance.rol === "pm";
+
+  const proyectosYPersonas = betaZodTool({
+    name: "proyectos_y_personas",
+    description:
+      "Lista los proyectos activos y las personas del equipo en Kaneo, con sus ids. Úsala antes de consultar las tareas de un proyecto o de proponer una tarea.",
+    inputSchema: z.object({}),
+    run: () => seguro("proyectos_y_personas", async () => JSON.stringify(await contextoKaneo(ctx.tenantId))),
+  });
+
+  const tareasDeProyecto = betaZodTool({
+    name: "tareas_de_proyecto",
+    description:
+      "Tareas de un proyecto de Kaneo con número, título, estado, prioridad, responsable y fecha límite. Por defecto solo las abiertas.",
+    inputSchema: z.object({
+      proyecto_id: z.string().describe("Id del proyecto, sacado de proyectos_y_personas"),
+      incluir_cerradas: z.boolean().optional(),
+    }),
+    run: ({ proyecto_id, incluir_cerradas }) =>
+      seguro("tareas_de_proyecto", async () => {
+        const { config, workspaceId } = await kaneoDelTenant();
+        const proyectos = await fetchProjects(config, workspaceId);
+        if (!proyectos.some((p) => p.id === proyecto_id)) {
+          return "Ese proyecto no existe en Kaneo. Usa proyectos_y_personas para ver los ids.";
+        }
+        const tareas = (await fetchProjectTasks(config, proyecto_id)).filter(
+          (t) => incluir_cerradas || t.status !== "done"
+        );
+        return JSON.stringify({
+          total: tareas.length,
+          tareas: tareas.slice(0, 100).map((t) => ({
+            numero: t.number,
+            titulo: t.title,
+            estado: t.status,
+            prioridad: t.priority,
+            responsable: t.assigneeName,
+            fecha_limite: t.dueDate?.slice(0, 10) ?? null,
+          })),
+        });
+      }),
+  });
+
+  const misTareas = betaZodTool({
+    name: "mis_tareas",
+    description: "Tareas abiertas de la persona que pregunta, en todos los proyectos, ordenadas por fecha límite.",
+    inputSchema: z.object({}),
+    run: () =>
+      seguro("mis_tareas", async () => {
+        if (!alcance.kaneoUserId) return "No sé cuál es tu usuario de Kaneo. Pídele a JM que lo asocie en la lista de WhatsApp.";
+        const { config, workspaceId } = await kaneoDelTenant();
+        const proyectos = (await fetchProjects(config, workspaceId)).filter((p) => !p.archivedAt);
+        const porProyecto = await Promise.all(
+          proyectos.map(async (p) =>
+            (await fetchProjectTasks(config, p.id).catch(() => []))
+              .filter((t) => t.assigneeId === alcance.kaneoUserId && t.status !== "done")
+              .map((t) => ({
+                proyecto: p.name,
+                numero: t.number,
+                titulo: t.title,
+                estado: t.status,
+                prioridad: t.priority,
+                fecha_limite: t.dueDate?.slice(0, 10) ?? null,
+              }))
+          )
+        );
+        const tareas = porProyecto
+          .flat()
+          .sort((a, b) => (a.fecha_limite ?? "9999").localeCompare(b.fecha_limite ?? "9999"));
+        return JSON.stringify({ total: tareas.length, tareas: tareas.slice(0, 60) });
+      }),
+  });
+
+  const cargaDelEquipo = betaZodTool({
+    name: "carga_del_equipo",
+    description:
+      "Carga de trabajo del equipo según Kaneo para los próximos días: por persona, tareas próximas, vencidas, utilización y estado (ok, tight = justo, overloaded = sobrecargado).",
+    inputSchema: z.object({
+      dias: z.number().int().min(1).max(60).optional().describe("Ventana en días; por defecto la de Kaneo"),
+    }),
+    run: ({ dias }) =>
+      seguro("carga_del_equipo", async () => {
+        const { config, workspaceId } = await kaneoDelTenant();
+        const f = await fetchForecast(config, workspaceId, dias);
+        return JSON.stringify({
+          ventana_dias: f.windowDays,
+          equipo: { proximas: f.team.upcoming, vencidas: f.team.overdue, utilizacion: f.team.utilization, estado: f.team.status },
+          personas: f.people.map((p) => ({
+            nombre: p.userName,
+            proximas: p.upcoming,
+            vencidas: p.overdue,
+            utilizacion: p.utilization,
+            estado: p.status,
+          })),
+          sin_asignar: f.unassigned,
+          cumplimiento_a_tiempo_pct: f.scheduleReliability.onTimePercentage,
+        });
+      }),
+  });
+
+  const reunionesRecientes = betaZodTool({
+    name: "reuniones_recientes",
+    description:
+      "Actas de las últimas reuniones y resúmenes diarios de los grupos de WhatsApp: título, fecha, resumen, decisiones y pendientes. Puedes filtrar por una palabra del título (por ejemplo el nombre del cliente o del grupo).",
+    inputSchema: z.object({
+      buscar: z.string().optional(),
+      limite: z.number().int().min(1).max(10).optional(),
+    }),
+    run: ({ buscar, limite }) =>
+      seguro("reuniones_recientes", async () => {
+        let consulta = createAdminClient()
+          .from("ia_reuniones")
+          .select("titulo, fecha, origen, acta")
+          .eq("tenant_id", ctx.tenantId)
+          .eq("estado", "lista")
+          .order("creado_en", { ascending: false })
+          .limit(limite ?? 5);
+        if (buscar?.trim()) {
+          consulta = consulta.ilike("titulo", `%${buscar.trim().replace(/[%_\\]/g, "\\$&")}%`);
+        }
+        const { data, error } = await consulta;
+        if (error) throw error;
+        return JSON.stringify(data ?? []);
+      }),
+  });
+
+  const proponerTarea = betaZodTool({
+    name: "proponer_tarea",
+    description:
+      "Deja una tarea propuesta en la bandeja de aprobaciones. No la crea en Kaneo: el PM la revisa y la aprueba. Úsala cuando la persona pida crear, anotar o asignar una tarea.",
+    inputSchema: z.object({
+      titulo: z.string().describe("Empieza con un verbo en infinitivo, máximo 80 caracteres"),
+      descripcion: z.string().describe("Máximo 3 líneas de contexto"),
+      proyecto_id: z.string().nullable(),
+      responsable_id: z.string().nullable(),
+      fecha_limite: z.string().nullable().describe("AAAA-MM-DD o null"),
+      prioridad: z.enum(["no-priority", "low", "medium", "high", "urgent"]),
+    }),
+    run: (t) => seguro("proponer_tarea", () => guardarPropuesta(t)),
+  });
+
+  const herramientas = [proyectosYPersonas, tareasDeProyecto, misTareas, cargaDelEquipo, reunionesRecientes, proponerTarea];
+  if (!veDinero) return herramientas;
+
+  const clientesConPauta = betaZodTool({
+    name: "clientes_con_pauta",
+    description: "Clientes con cuenta de Meta conectada al dashboard: id de la conexión, nombre y si tienen cuenta de anuncios.",
+    inputSchema: z.object({}),
+    run: () =>
+      seguro("clientes_con_pauta", async () => {
+        const conexiones = await ctx.meta.listar();
+        return JSON.stringify(
+          conexiones.map((c) => ({ id: c.id, cliente: c.cliente_nombre, tiene_anuncios: Boolean(c.ad_account_id) }))
+        );
+      }),
+  });
+
+  const pautaDeCliente = betaZodTool({
+    name: "pauta_de_cliente",
+    description:
+      "Resultados de Meta Ads de un cliente por campaña en un periodo: gasto, alcance, impresiones, clics, CTR, CPC, CPM, frecuencia y acciones (leads, mensajes, compras). Sin fechas, trae los últimos 30 días.",
+    inputSchema: z.object({
+      conexion_id: z.string().describe("Id de la conexión, sacado de clientes_con_pauta"),
+      ...periodo,
+    }),
+    run: ({ conexion_id, desde, hasta }) =>
+      seguro("pauta_de_cliente", async () => {
+        const conexion = await ctx.meta.leer(conexion_id);
+        if (!conexion) return "No encontré esa conexión. Usa clientes_con_pauta para ver los ids.";
+        return resumenPauta(conexion, desde, hasta);
+      }),
+  });
+
+  return [...herramientas, clientesConPauta, pautaDeCliente];
+}
