@@ -6,6 +6,8 @@ import { GlobalSearch } from "@/components/GlobalSearch";
 import { IdleLogout } from "@/components/IdleLogout";
 import { ModuloSwitcher } from "@/components/ModuloSwitcher";
 import { PosthogProvider } from "@/components/PosthogProvider";
+import { AsistenteFlotante } from "@/components/asistente/AsistenteFlotante";
+import { ASYGNUZ_TENANT_ID } from "@/lib/constantes";
 import { ShellPortalCliente, type DatosTenantShell } from "@/components/portal/ShellPortalCliente";
 import { ModuloActivoProvider } from "@/lib/ModuloActivoContext";
 import { createClient } from "@/lib/supabase/server";
@@ -22,13 +24,17 @@ export default async function AppLayout({
   const hdrs = await headers();
   const subdominioHost = extraerSubdominio(hdrs.get("host"));
 
-  const [{ data: { user } }, modulos, { data: tenantData }] = await Promise.all([
+  const [{ data: { user } }, modulos, { data: tenantData }, { data: apruebaPropuestas }] = await Promise.all([
     supabase.auth.getUser(),
     modulosDelTenant(supabase),
     supabase.rpc("tenant_actual"),
+    supabase.rpc("aprueba_propuestas"),
   ]);
 
   const filaTenant = Array.isArray(tenantData) ? tenantData[0] : tenantData;
+  // Burbuja del asistente: solo quien aprueba (JM y el PM) y solo dentro de
+  // ASYGNUZ. Los tenants clientes del SaaS y el portal de clientes no la ven.
+  const mostrarAsistente = apruebaPropuestas === true && filaTenant?.id === ASYGNUZ_TENANT_ID;
   const soloPortalCliente =
     Boolean(modulos) &&
     modulos?.portal_cliente === true &&
@@ -114,6 +120,7 @@ export default async function AppLayout({
             <main className="flex-1 p-4 md:p-6 overflow-x-auto">{children}</main>
           </div>
         </div>
+        {mostrarAsistente && <AsistenteFlotante />}
       </ModuloActivoProvider>
     </PosthogProvider>
   );
