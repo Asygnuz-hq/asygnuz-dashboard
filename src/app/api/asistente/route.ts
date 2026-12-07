@@ -22,6 +22,17 @@ const chatSchema = z.object({
     .max(40),
 });
 
+// Qué ve la persona en el asistente sale de sus módulos (tenant ∩ persona,
+// ver schema-permisos-persona.sql): sin Financiero ni Marketing y Pauta no
+// tiene herramientas de pauta ni de plata.
+async function rolSegunModulos(supabase: Awaited<ReturnType<typeof createClient>>): Promise<"admin" | "pm" | "equipo"> {
+  const { data } = await supabase.rpc("modulos_habilitados_tenant");
+  const modulos = (data ?? {}) as Record<string, unknown>;
+  if (modulos.financiero === true) return "admin";
+  if (modulos.marketing_pauta === true) return "pm";
+  return "equipo";
+}
+
 // POST /api/asistente
 // Chat interno para JM y el PM. Solo lee datos y propone tareas a la bandeja
 // de aprobaciones; nunca escribe en Kaneo ni en Meta.
@@ -36,8 +47,7 @@ export async function POST(request: Request) {
     const supabase = await createClient();
     const respuesta = await responderAsistente(validado.data.mensajes, {
       tenantId: auth.tenantId,
-      // Solo JM y el PM entran aquí (aprueba_propuestas): ven todo lo interno.
-      alcance: { tipo: "interno", rol: "admin", kaneoUserId: null },
+      alcance: { tipo: "interno", rol: await rolSegunModulos(supabase), kaneoUserId: null },
       origenPropuesta: "chat",
       // En el dashboard, Meta se lee con la sesión (RLS del tenant).
       meta: {

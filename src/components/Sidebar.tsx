@@ -10,6 +10,7 @@ import { useTenantActual } from "@/lib/useTenantActual";
 import { useTenantModulos } from "@/lib/useTenantModulos";
 import { useGestionaPortales } from "@/lib/useGestionaPortales";
 import { useApruebaPropuestas } from "@/lib/useApruebaPropuestas";
+import { useIsAdmin } from "@/lib/useIsAdmin";
 import {
   IconoAjustes,
   IconoClientes,
@@ -123,6 +124,7 @@ const sections: NavSection[] = [
       { href: "/metricas/carga", label: "Carga por Persona" },
       { href: "/metricas/reporte", label: "Reporte para Junta" },
       { href: "/metricas/permisos", label: "Permisos" },
+      { href: "/metricas/accesos", label: "Accesos al dashboard" },
       { href: "/asistente", label: "Asistente IA" },
       { href: "/aprobaciones", label: "Aprobaciones" },
       { href: "/whatsapp", label: "WhatsApp (asistente)" },
@@ -209,6 +211,7 @@ function useSeccionesMenu() {
   const modulos = useTenantModulos();
   const gestionaPortales = useGestionaPortales();
   const apruebaPropuestas = useApruebaPropuestas();
+  const isAdmin = useIsAdmin();
 
   // El usuario externo del caso del terremoto solo ve su propia sección —
   // el resto del negocio de ASYGNUZ no le pertenece ni le interesa. Para
@@ -226,7 +229,8 @@ function useSeccionesMenu() {
         .filter((item) => item.href !== "/crm/prospeccion" || modulos?.prospeccion === true)
         .filter((item) => item.href !== "/crm/casos-negocio" || modulos?.casos_negocio === true)
         .filter((item) => (item.href !== "/portal-admin" && item.href !== "/whatsapp") || gestionaPortales)
-        .filter((item) => (item.href !== "/aprobaciones" && item.href !== "/asistente") || apruebaPropuestas),
+        .filter((item) => (item.href !== "/aprobaciones" && item.href !== "/asistente") || apruebaPropuestas)
+        .filter((item) => item.href !== "/metricas/accesos" || isAdmin),
     }))
     .filter((s) => s.visibles.length > 0);
 
