@@ -15,6 +15,14 @@
     {
       "path": "/api/cron/whatsapp-resumen",
       "schedule": "0 0 * * *"
+    },
+    {
+      "path": "/api/cron/informe-pauta",
+      "schedule": "0 13 * * 1"
+    },
+    {
+      "path": "/api/cron/vigia-pauta",
+      "schedule": "30 13 * * *"
     }
   ]
 }

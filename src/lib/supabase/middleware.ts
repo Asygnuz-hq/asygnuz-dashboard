@@ -126,7 +126,9 @@ export async function updateSession(request: NextRequest) {
 
         if (
           modulos &&
-          (pathname.startsWith("/analitica") || pathname.startsWith("/marketing/recursos")) &&
+          (pathname.startsWith("/analitica") ||
+            pathname.startsWith("/marketing/recursos") ||
+            pathname.startsWith("/marketing/informe")) &&
           modulos.analitica !== true
         ) {
           return redirigirA("/");

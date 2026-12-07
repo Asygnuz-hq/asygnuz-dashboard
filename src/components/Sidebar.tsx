@@ -100,6 +100,7 @@ const sections: NavSection[] = [
       { href: "/bandeja/flujos", label: "Flujos Automáticos" },
       { href: "/metricas/clientes", label: "Meta Ads por Cliente" },
       { href: "/metricas/clientes/ranking", label: "Ranking entre Clientes" },
+      { href: "/marketing/informe", label: "Informe semanal" },
     ],
   },
   {
@@ -225,7 +226,11 @@ function useSeccionesMenu() {
       // de la PERSONA (gestiona_portales), no del tenant entero.
       visibles: s.items
         // /marketing/recursos es interna (leads de ASYGNUZ): mismo flag que /analitica.
-        .filter((item) => (item.href !== "/analitica" && item.href !== "/marketing/recursos") || modulos?.analitica === true)
+        .filter(
+          (item) =>
+            (item.href !== "/analitica" && item.href !== "/marketing/recursos" && item.href !== "/marketing/informe") ||
+            modulos?.analitica === true
+        )
         .filter((item) => item.href !== "/crm/prospeccion" || modulos?.prospeccion === true)
         .filter((item) => item.href !== "/crm/casos-negocio" || modulos?.casos_negocio === true)
         .filter((item) => (item.href !== "/portal-admin" && item.href !== "/whatsapp") || gestionaPortales)

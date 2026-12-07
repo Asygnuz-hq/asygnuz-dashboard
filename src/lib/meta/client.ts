@@ -615,6 +615,82 @@ export async function fetchAdsCreativesInsights(
   return filas as MetaAdInsightRow[];
 }
 
+// -------- Informe semanal y vigía de campañas --------
+
+export type FilaCampana = {
+  campaign_id?: string;
+  campaign_name: string;
+  spend: string;
+  impressions?: string;
+  clicks?: string;
+  actions?: AccionMeta[];
+  action_values?: AccionMeta[];
+  purchase_roas?: AccionMeta[];
+};
+
+// Una sola llamada por cuenta y periodo, a nivel campaña y con el id de la
+// campaña (fetchInsights no lo pide), para cruzar periodos sin depender del
+// nombre.
+export async function fetchInsightsPorCampana(
+  conexion: MetaConexion,
+  since: string,
+  until: string
+): Promise<FilaCampana[]> {
+  if (!conexion.ad_account_id) {
+    throw new Error(`La conexión "${conexion.cliente_nombre}" no tiene cuenta de anuncios asociada.`);
+  }
+  const data = await graphFetch<{ data: FilaCampana[] }>(`/${conexion.ad_account_id}/insights`, {
+    access_token: conexion.access_token,
+    level: "campaign",
+    fields: "campaign_id,campaign_name,spend,impressions,clicks,actions,action_values,purchase_roas",
+    time_range: JSON.stringify({ since, until }),
+    limit: "500",
+  });
+  return data.data ?? [];
+}
+
+export type EstadoCuentaAnuncios = {
+  account_status?: number;
+  disable_reason?: number;
+  currency?: string;
+  // Ambos en la unidad mínima de la moneda: solo se usan como proporción.
+  spend_cap?: string;
+  amount_spent?: string;
+};
+
+export async function fetchEstadoCuentaAnuncios(conexion: MetaConexion): Promise<EstadoCuentaAnuncios> {
+  if (!conexion.ad_account_id) {
+    throw new Error(`La conexión "${conexion.cliente_nombre}" no tiene cuenta de anuncios asociada.`);
+  }
+  return graphFetch<EstadoCuentaAnuncios>(`/${conexion.ad_account_id}`, {
+    access_token: conexion.access_token,
+    fields: "account_status,disable_reason,currency,spend_cap,amount_spent",
+  });
+}
+
+export type CampanaActiva = {
+  id: string;
+  name: string;
+  effective_status?: string;
+  // Presupuestos en la unidad mínima de la moneda: solo se usan como proporción.
+  daily_budget?: string;
+  lifetime_budget?: string;
+  budget_remaining?: string;
+};
+
+export async function fetchCampanasActivas(conexion: MetaConexion): Promise<CampanaActiva[]> {
+  if (!conexion.ad_account_id) {
+    throw new Error(`La conexión "${conexion.cliente_nombre}" no tiene cuenta de anuncios asociada.`);
+  }
+  const data = await graphFetch<{ data: CampanaActiva[] }>(`/${conexion.ad_account_id}/campaigns`, {
+    access_token: conexion.access_token,
+    fields: "id,name,effective_status,daily_budget,lifetime_budget,budget_remaining",
+    effective_status: JSON.stringify(["ACTIVE"]),
+    limit: "200",
+  });
+  return data.data ?? [];
+}
+
 // -------- Instagram: contenido orgánico (reels, imágenes, carruseles, historias) --------
 
 export type InstagramMedia = {
