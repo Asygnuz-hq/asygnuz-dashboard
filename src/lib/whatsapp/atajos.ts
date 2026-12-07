@@ -60,7 +60,7 @@ function hoyIso(): string {
 async function textoMisTareas(tenantId: string, q: Quien): Promise<string> {
   if (!q.kaneoUserId) return "Todavía no tengo asociado tu usuario de Kaneo. Pídele a JM que lo agregue en la lista de WhatsApp.";
   const tareas = await tareasAbiertasDe(tenantId, q.kaneoUserId);
-  if (tareas.length === 0) return "No tienes tareas abiertas en Kaneo.";
+  if (tareas.length === 0) return "Cero tareas abiertas en Kaneo. Buen momento para adelantar lo que viene.";
   const hoy = hoyIso();
   const vencidas = tareas.filter((t) => t.fecha_limite && t.fecha_limite < hoy).length;
   const lineas = tareas.slice(0, 15).map((t) => {
@@ -71,7 +71,8 @@ async function textoMisTareas(tenantId: string, q: Quien): Promise<string> {
   });
   const mas = tareas.length > 15 ? `\n...y ${tareas.length - 15} más.` : "";
   const resumen = vencidas ? ` (${vencidas} vencida${vencidas === 1 ? "" : "s"})` : "";
-  return `Tienes ${tareas.length} tarea${tareas.length === 1 ? "" : "s"} abierta${tareas.length === 1 ? "" : "s"}${resumen}:\n${lineas.join("\n")}${mas}`;
+  const foco = vencidas ? "\nPrimero las vencidas: ciérralas o reprográmalas hoy." : "";
+  return `Tienes ${tareas.length} tarea${tareas.length === 1 ? "" : "s"} abierta${tareas.length === 1 ? "" : "s"}${resumen}:\n${lineas.join("\n")}${mas}${foco}`;
 }
 
 const ESTADO: Record<string, string> = { ok: "bien", tight: "justo", overloaded: "sobrecargado" };
@@ -92,7 +93,7 @@ export async function buscarAtajo(texto: string, q: Quien, tenantId: string): Pr
   if (!n) return { tipo: "ignorar" };
   if (CONFIRMACIONES.has(n)) return { tipo: "reaccion", emoji: "👍" };
   if (SALUDOS.has(n)) {
-    return { tipo: "texto", texto: `Hola, ${q.nombre.split(" ")[0]}. Pregúntame lo que necesites o escribe "ayuda" para ver ejemplos.` };
+    return { tipo: "texto", texto: `Hola, ${q.nombre.split(" ")[0]}. ¿Qué movemos hoy? Escribe "ayuda" si quieres ejemplos.` };
   }
   if (AYUDA.has(n)) return { tipo: "texto", texto: textoAyuda(q) };
   if (MIS_TAREAS.has(n)) return { tipo: "texto", texto: await textoMisTareas(tenantId, q) };
