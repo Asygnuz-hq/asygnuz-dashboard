@@ -12,6 +12,7 @@ import {
 } from "@phosphor-icons/react";
 import { createClient } from "@/lib/supabase/client";
 import { AperturaLogo } from "@/components/portal/AperturaLogo";
+import { AsistentePortal } from "@/components/portal/AsistentePortal";
 import {
   BotonTemaPortal,
   PortalThemeProvider,
@@ -39,15 +40,17 @@ const NAV = [
 export function ShellPortalCliente({
   tenant,
   usuarioLabel,
+  asistenteActivo = false,
   children,
 }: {
   tenant: DatosTenantShell;
   usuarioLabel: string;
+  asistenteActivo?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <PortalThemeProvider inicial="light">
-      <ShellPortalInterior tenant={tenant} usuarioLabel={usuarioLabel}>
+      <ShellPortalInterior tenant={tenant} usuarioLabel={usuarioLabel} asistenteActivo={asistenteActivo}>
         {children}
       </ShellPortalInterior>
     </PortalThemeProvider>
@@ -57,10 +60,12 @@ export function ShellPortalCliente({
 function ShellPortalInterior({
   tenant,
   usuarioLabel,
+  asistenteActivo,
   children,
 }: {
   tenant: DatosTenantShell;
   usuarioLabel: string;
+  asistenteActivo: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -224,6 +229,8 @@ function ShellPortalInterior({
           {tenant.nombre} · Portal privado · ASYGNUZ
         </p>
       </footer>
+
+      {asistenteActivo && <AsistentePortal nombreMarca={tenant.nombre} />}
     </div>
   );
 }

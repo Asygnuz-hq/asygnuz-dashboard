@@ -263,7 +263,7 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
       ? {
           tipo: "cliente",
           clienteNombre,
-          metaConexionId: grupo.meta_conexion_id,
+          metaConexionIds: grupo.meta_conexion_id ? [grupo.meta_conexion_id] : [],
           tenantClienteId: grupo.tenant_cliente_id,
         }
       : { tipo: "interno", rol: persona.rol as "admin" | "pm" | "equipo", kaneoUserId: persona.kaneo_user_id };

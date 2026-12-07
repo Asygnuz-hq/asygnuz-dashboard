@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-
-type Mensaje = { rol: "usuario" | "asistente"; texto: string; propuestas?: string[] };
+import { useChatAsistente } from "@/lib/asistente/useChatAsistente";
 
 const SUGERENCIAS = [
   "¿Cómo está la carga del equipo esta semana?",
@@ -15,10 +14,8 @@ const SUGERENCIAS = [
 // El mismo chat sirve para la página /asistente y para la burbuja flotante.
 // compacto = burbuja: menos sugerencias y textos más cortos.
 export function ChatAsistente({ compacto = false, enfocar = false }: { compacto?: boolean; enfocar?: boolean }) {
-  const [mensajes, setMensajes] = useState<Mensaje[]>([]);
+  const { mensajes, enviando, error, enviar: enviarPregunta, reiniciar } = useChatAsistente("/api/asistente");
   const [texto, setTexto] = useState("");
-  const [enviando, setEnviando] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const finRef = useRef<HTMLDivElement>(null);
   const campoRef = useRef<HTMLTextAreaElement>(null);
   const idCampo = compacto ? "asistente-pregunta-flotante" : "asistente-pregunta";
@@ -31,32 +28,10 @@ export function ChatAsistente({ compacto = false, enfocar = false }: { compacto?
     if (enfocar) campoRef.current?.focus();
   }, [enfocar]);
 
-  async function enviar(pregunta: string) {
-    const limpia = pregunta.trim();
-    if (!limpia || enviando) return;
-    const historial: Mensaje[] = [...mensajes, { rol: "usuario", texto: limpia }];
-    setMensajes(historial);
+  function enviar(pregunta: string) {
+    if (!pregunta.trim() || enviando) return;
     setTexto("");
-    setEnviando(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/asistente", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // Solo los últimos 20 mensajes: alcanza para el contexto y acota el costo.
-        body: JSON.stringify({ mensajes: historial.slice(-20).map(({ rol, texto }) => ({ rol, texto })) }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error ?? "El asistente no pudo responder.");
-        return;
-      }
-      setMensajes((m) => [...m, { rol: "asistente", texto: data.texto, propuestas: data.propuestas }]);
-    } catch {
-      setError("No hubo conexión con el servidor.");
-    } finally {
-      setEnviando(false);
-    }
+    void enviarPregunta(pregunta);
   }
 
   const sugerencias = compacto ? SUGERENCIAS.slice(0, 3) : SUGERENCIAS;
@@ -67,10 +42,7 @@ export function ChatAsistente({ compacto = false, enfocar = false }: { compacto?
         <div className="flex justify-end">
           <button
             type="button"
-            onClick={() => {
-              setMensajes([]);
-              setError(null);
-            }}
+            onClick={reiniciar}
             className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-border text-foreground hover:bg-foreground/5"
           >
             Nueva conversación

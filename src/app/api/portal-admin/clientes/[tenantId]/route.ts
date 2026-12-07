@@ -17,7 +17,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
   const [tenant, proyecto, enlaces, reuniones, archivos, contenido, pilares, hojas] = await Promise.all([
     admin
       .from("tenants")
-      .select("id, nombre, slug, subdominio, logo_url, color_acento, tagline_portal, splash_habilitado")
+      .select("id, nombre, slug, subdominio, logo_url, color_acento, tagline_portal, splash_habilitado, modulos_habilitados")
       .eq("id", tenantId)
       .maybeSingle(),
     admin.from("portal_proyecto").select("*").eq("tenant_id", tenantId).maybeSingle(),
@@ -30,9 +30,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
   ]);
 
   if (!tenant.data) return Response.json({ error: "Cliente no encontrado." }, { status: 404 });
+  const { modulos_habilitados: modulos, ...cliente } = tenant.data;
 
   return Response.json({
-    cliente: tenant.data,
+    cliente: {
+      ...cliente,
+      asistente_ia: (modulos as Record<string, unknown> | null)?.asistente_ia === true,
+    },
     proyecto: proyecto.data,
     enlaces: enlaces.data ?? [],
     reuniones: reuniones.data ?? [],
@@ -64,6 +68,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ tena
     subdominio,
     taglinePortal,
     splashHabilitado,
+    asistenteIa,
     logoUrl,
   } = validado.data;
 
@@ -76,6 +81,20 @@ export async function PUT(request: Request, { params }: { params: Promise<{ tena
   if (logoUrl !== undefined) cambiosTenant.logo_url = logoUrl || null;
 
   const admin = createAdminClient();
+  // El asistente es una llave dentro de modulos_habilitados: se cambia solo
+  // esa, sin tocar los demás módulos del cliente.
+  if (asistenteIa !== undefined) {
+    const { data: actual, error: errorModulos } = await admin
+      .from("tenants")
+      .select("modulos_habilitados")
+      .eq("id", tenantId)
+      .maybeSingle();
+    if (errorModulos || !actual) return Response.json({ error: "Cliente no encontrado." }, { status: 404 });
+    cambiosTenant.modulos_habilitados = {
+      ...((actual.modulos_habilitados as Record<string, unknown> | null) ?? {}),
+      asistente_ia: asistenteIa,
+    };
+  }
   const [{ error }, { error: errorTenant }] = await Promise.all([
     admin.from("portal_proyecto").upsert(
       {

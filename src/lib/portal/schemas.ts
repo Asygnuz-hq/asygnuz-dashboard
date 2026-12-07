@@ -36,6 +36,8 @@ export const actualizarProyectoSchema = crearClienteSchema.omit({ nombre: true, 
     .or(z.literal("")),
   taglinePortal: textoOpcional(180),
   splashHabilitado: z.boolean().optional(),
+  // Asistente IA en el portal del cliente (modulos_habilitados.asistente_ia).
+  asistenteIa: z.boolean().optional(),
   logoUrl: z
     .string()
     .trim()

@@ -15,6 +15,13 @@ const campo =
   "w-full px-3 py-2 text-sm rounded-xl glass border border-border text-foreground focus:outline-none focus:ring-2 focus:ring-foreground/20";
 const etiqueta = "text-[11px] font-semibold uppercase tracking-wide text-muted";
 
+// De dónde salió la propuesta (las de reuniones ya van bajo su reunión).
+const ORIGEN: Partial<Record<Propuesta["origen"], string>> = {
+  chat: "Del asistente",
+  whatsapp: "Pedido por WhatsApp",
+  portal: "Pedido desde el portal",
+};
+
 export function TarjetaPropuesta({
   propuesta,
   proyectos,
@@ -84,7 +91,7 @@ export function TarjetaPropuesta({
     <article className="rounded-2xl border border-border p-4 flex flex-col gap-3">
       <div className="flex flex-col gap-1">
         <label htmlFor={id("titulo")} className={etiqueta}>
-          Tarea
+          Tarea{ORIGEN[propuesta.origen] ? ` · ${ORIGEN[propuesta.origen]}` : ""}
         </label>
         <input
           id={id("titulo")}

@@ -22,7 +22,9 @@ export type Alcance =
   | {
       tipo: "cliente";
       clienteNombre: string;
-      metaConexionId: string | null;
+      // Cuentas de Meta de esta marca (el portal puede tener varias; un
+      // grupo de WhatsApp, una). Las pone el servidor, nunca el modelo.
+      metaConexionIds: string[];
       tenantClienteId: string | null;
     };
 
@@ -30,7 +32,7 @@ export type ContextoAsistente = {
   // Tenant de ASYGNUZ (la agencia), dueño de Kaneo, reuniones y propuestas.
   tenantId: string;
   alcance: Alcance;
-  origenPropuesta: "chat" | "whatsapp";
+  origenPropuesta: "chat" | "whatsapp" | "portal";
   // Lectura de conexiones de Meta: con la sesión en el dashboard, o por el
   // tenant de ASYGNUZ desde WhatsApp (no hay sesión).
   meta: {
@@ -114,10 +116,13 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
       });
     if (error) throw error;
     propuestasCreadas.push(t.titulo.trim());
-    return "Listo: quedó en la bandeja de aprobaciones. Aún no está en Kaneo; el PM la revisa.";
+    // Al cliente no se le habla de Kaneo ni de la bandeja interna.
+    return ctx.alcance.tipo === "cliente"
+      ? "Listo: el pedido quedó anotado y el equipo de ASYGNUZ lo revisa."
+      : "Listo: quedó en la bandeja de aprobaciones. Aún no está en Kaneo; el PM la revisa.";
   }
 
-  // ---------- Grupo o chat de un cliente: solo sus datos ----------
+  // ---------- Grupo de WhatsApp o portal de un cliente: solo sus datos ----------
   if (ctx.alcance.tipo === "cliente") {
     const alcance = ctx.alcance;
 
@@ -127,10 +132,14 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
       inputSchema: z.object(periodo),
       run: ({ desde, hasta }) =>
         seguro("pauta_de_la_marca", async () => {
-          if (!alcance.metaConexionId) return "Este grupo no tiene una cuenta de Meta asociada.";
-          const conexion = await ctx.meta.leer(alcance.metaConexionId);
-          if (!conexion) return "No encontré la cuenta de Meta de esta marca.";
-          return resumenPauta(conexion, desde, hasta);
+          if (alcance.metaConexionIds.length === 0) return "Esta marca no tiene una cuenta de Meta asociada.";
+          const resumenes: string[] = [];
+          for (const id of alcance.metaConexionIds) {
+            const conexion = await ctx.meta.leer(id);
+            if (conexion) resumenes.push(await resumenPauta(conexion, desde, hasta));
+          }
+          if (resumenes.length === 0) return "No encontré la cuenta de Meta de esta marca.";
+          return resumenes.length === 1 ? resumenes[0] : `[${resumenes.join(",")}]`;
         }),
     });
 
@@ -140,7 +149,7 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
       inputSchema: z.object({}),
       run: () =>
         seguro("estado_de_piezas", async () => {
-          if (!alcance.tenantClienteId) return "Este grupo no tiene un portal de cliente asociado.";
+          if (!alcance.tenantClienteId) return "Esta marca no tiene un portal de cliente asociado.";
           const { data, error } = await createAdminClient()
             .from("portal_contenido")
             .select("titulo, tipo, estado, fecha_publicacion")

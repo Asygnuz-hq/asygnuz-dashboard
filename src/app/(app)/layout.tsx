@@ -76,12 +76,22 @@ export default async function AppLayout({
     }
 
     if (datosShell) {
+      // Asistente del portal: solo si el cliente de la sesión lo tiene activo
+      // y es el mismo cliente cuya marca se está mostrando (en un subdominio
+      // de cliente puede entrar alguien de otro tenant). La ruta
+      // /api/portal/asistente vuelve a exigir todo esto.
+      const asistentePortal =
+        modulos?.portal_cliente === true &&
+        modulos?.asistente_ia === true &&
+        filaTenant?.id === datosShell.id &&
+        filaTenant?.id !== ASYGNUZ_TENANT_ID;
       return (
         <PosthogProvider>
           <IdleLogout />
           <ShellPortalCliente
             tenant={datosShell}
             usuarioLabel={user?.user_metadata?.full_name ?? user?.email ?? ""}
+            asistenteActivo={asistentePortal}
           >
             {children}
           </ShellPortalCliente>

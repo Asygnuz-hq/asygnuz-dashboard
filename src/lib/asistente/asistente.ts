@@ -8,7 +8,7 @@ export const MODELO_ASISTENTE = "claude-sonnet-5-5";
 
 export type MensajeChat = { rol: "usuario" | "asistente"; texto: string };
 
-type Canal = { canal: "dashboard" | "whatsapp"; quienPregunta?: string };
+type Canal = { canal: "dashboard" | "whatsapp" | "portal"; quienPregunta?: string };
 
 function hoyEnColombia(): string {
   return new Date().toLocaleDateString("es-CO", {
@@ -30,7 +30,8 @@ function sistema(ctx: ContextoAsistente, canal: Canal): string {
   const quien = canal.quienPregunta ? ` Te escribe ${canal.quienPregunta}.` : "";
 
   if (ctx.alcance.tipo === "cliente") {
-    return `Eres el asistente de ASYGNUZ, la agencia de marketing de ${ctx.alcance.clienteNombre}, y estás en su grupo de WhatsApp. Hoy es ${hoyEnColombia()} (hora de Colombia).${quien}
+    const donde = canal.canal === "portal" ? "en su portal privado" : "en su grupo de WhatsApp";
+    return `Eres el asistente de ASYGNUZ, la agencia de marketing de ${ctx.alcance.clienteNombre}, y estás ${donde}. Hoy es ${hoyEnColombia()} (hora de Colombia).${quien}
 
 Puedes consultar la pauta de Meta de ${ctx.alcance.clienteNombre} y el estado de sus piezas de contenido, y anotar pedidos para el equipo.
 

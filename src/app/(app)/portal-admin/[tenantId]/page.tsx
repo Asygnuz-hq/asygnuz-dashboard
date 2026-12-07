@@ -36,6 +36,7 @@ type Cliente = {
   color_acento: string | null;
   tagline_portal: string | null;
   splash_habilitado: boolean;
+  asistente_ia: boolean;
 };
 type Pilar = { id: string; icono: string; titulo: string; texto: string };
 type Proyecto = {
@@ -99,6 +100,7 @@ export default function GestionarClientePage({ params }: { params: Promise<{ ten
   const [subdominio, setSubdominio] = useState("");
   const [taglinePortal, setTaglinePortal] = useState("");
   const [splashHabilitado, setSplashHabilitado] = useState(true);
+  const [asistenteIa, setAsistenteIa] = useState(false);
   const [logoUrl, setLogoUrl] = useState("");
   const [subiendoLogo, setSubiendoLogo] = useState(false);
   const [pilares, setPilares] = useState<Pilar[]>([]);
@@ -121,6 +123,7 @@ export default function GestionarClientePage({ params }: { params: Promise<{ ten
         setSubdominio(data.cliente?.subdominio ?? data.cliente?.slug ?? "");
         setTaglinePortal(data.cliente?.tagline_portal ?? "");
         setSplashHabilitado(data.cliente?.splash_habilitado ?? true);
+        setAsistenteIa(data.cliente?.asistente_ia ?? false);
         setLogoUrl(data.cliente?.logo_url ?? "");
         setPilares(data.pilares ?? []);
         setEnlaces(data.enlaces ?? []);
@@ -151,6 +154,7 @@ export default function GestionarClientePage({ params }: { params: Promise<{ ten
           subdominio: subdominio.trim().toLowerCase(),
           taglinePortal: taglinePortal.trim(),
           splashHabilitado,
+          asistenteIa,
           logoUrl: logoUrl.trim(),
         }),
       });
@@ -162,6 +166,7 @@ export default function GestionarClientePage({ params }: { params: Promise<{ ten
               subdominio: subdominio.trim().toLowerCase() || null,
               tagline_portal: taglinePortal.trim() || null,
               splash_habilitado: splashHabilitado,
+              asistente_ia: asistenteIa,
               logo_url: logoUrl.trim() || null,
             }
           : prev
@@ -481,6 +486,12 @@ export default function GestionarClientePage({ params }: { params: Promise<{ ten
               />
               <Sparkle size={14} style={{ color: acento }} />
               <span>Apertura cinematográfica con logo</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
+              <input type="checkbox" checked={asistenteIa} onChange={(e) => setAsistenteIa(e.target.checked)} />
+              <Sparkle size={14} style={{ color: acento }} />
+              <span>Asistente IA en el portal (pauta, piezas y pedidos; máximo 20 preguntas al día por persona)</span>
             </label>
           </div>
 

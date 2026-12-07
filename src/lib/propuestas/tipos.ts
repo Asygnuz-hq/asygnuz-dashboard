@@ -25,7 +25,7 @@ export type Prioridad = "no-priority" | "low" | "medium" | "high" | "urgent";
 export type Propuesta = {
   id: string;
   reunion_id: string | null;
-  origen: "reunion" | "chat" | "whatsapp";
+  origen: "reunion" | "chat" | "whatsapp" | "portal";
   titulo: string;
   descripcion: string;
   kaneo_project_id: string | null;

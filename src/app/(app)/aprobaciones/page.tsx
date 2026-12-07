@@ -323,7 +323,7 @@ export default function AprobacionesPage() {
 
       {sueltas.length > 0 && (
         <section className="glass rounded-2xl border border-border p-5 flex flex-col gap-3">
-          <h2 className="font-display text-lg font-semibold">Del asistente y pedidos de WhatsApp</h2>
+          <h2 className="font-display text-lg font-semibold">Del asistente y pedidos de clientes</h2>
           {sueltas.map((p) => (
             <TarjetaPropuesta
               key={p.id}
