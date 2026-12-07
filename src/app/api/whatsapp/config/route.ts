@@ -23,7 +23,8 @@ export async function GET() {
       .order("nombre"),
     admin
       .from("wa_grupos")
-      .select("id, jid, nombre, tipo, modo, cliente_nombre, meta_conexion_id, tenant_cliente_id, creado_en")
+      // "*": kaneo_project_id no existe hasta correr su SQL.
+      .select("*")
       .eq("tenant_id", TENANT)
       .order("creado_en", { ascending: false }),
     admin
@@ -36,6 +37,11 @@ export async function GET() {
     admin.from("meta_conexiones").select("id, cliente_nombre").eq("tenant_id", TENANT).order("cliente_nombre"),
     admin.from("tenants").select("id, nombre").neq("id", TENANT).order("nombre"),
   ]);
+  const { data: portalProyectos } = await admin.from("portal_kaneo_proyectos").select("tenant_id, kaneo_project_nombre");
+  const proyectosPorPortal: Record<string, string[]> = {};
+  for (const f of portalProyectos ?? []) {
+    (proyectosPorPortal[f.tenant_id as string] ??= []).push(f.kaneo_project_nombre as string);
+  }
   const fallo = personas.error ?? grupos.error ?? recientes.error;
   if (fallo) return Response.json({ error: fallo.message }, { status: 500 });
 
@@ -53,8 +59,9 @@ export async function GET() {
   }
 
   let personasKaneo: { id: string; nombre: string }[] = [];
+  let proyectosKaneo: { id: string; nombre: string }[] = [];
   try {
-    personasKaneo = (await contextoKaneo(TENANT)).personas;
+    ({ personas: personasKaneo, proyectos: proyectosKaneo } = await contextoKaneo(TENANT));
   } catch {
     // Sin Kaneo la página funciona igual; solo no se puede asociar usuario.
   }
@@ -72,5 +79,7 @@ export async function GET() {
     conexiones: conexiones.data ?? [],
     tenants: tenants.data ?? [],
     personasKaneo,
+    proyectosKaneo,
+    proyectosPorPortal,
   });
 }

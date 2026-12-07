@@ -66,3 +66,21 @@ export async function nombreDeGrupo(jid: string): Promise<string | null> {
     return null;
   }
 }
+
+// En los grupos WhatsApp suele mandar solo el LID de quien escribe. Los datos
+// del grupo a veces traen el número de cada participante (phoneNumber): con
+// eso se reconoce a la persona. null si WhatsApp no lo muestra.
+export async function telefonoPorLid(grupoJid: string, lid: string): Promise<string | null> {
+  try {
+    const { instancia } = config();
+    const r = await evolutionFetch<{ participants?: { id?: string; phoneNumber?: string; jid?: string }[] }>(
+      `/group/findGroupInfos/${instancia}?groupJid=${encodeURIComponent(grupoJid)}`,
+      { method: "GET" }
+    );
+    const p = (r.participants ?? []).find((x) => x.id?.split("@")[0].split(":")[0] === lid);
+    const jid = [p?.phoneNumber, p?.jid].find((v) => v?.endsWith("@s.whatsapp.net"));
+    return jid ? jid.split("@")[0].split(":")[0].replace(/\D/g, "") || null : null;
+  } catch {
+    return null;
+  }
+}

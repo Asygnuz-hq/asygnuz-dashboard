@@ -23,6 +23,7 @@ type Grupo = {
   cliente_nombre: string | null;
   meta_conexion_id: string | null;
   tenant_cliente_id: string | null;
+  kaneo_project_id?: string | null;
 };
 type Desconocido = { id: string; esTelefono: boolean; nombre: string | null; mensajes: number };
 type Opcion = { id: string; nombre: string };
@@ -34,6 +35,8 @@ type Datos = {
   conexiones: { id: string; cliente_nombre: string }[];
   tenants: Opcion[];
   personasKaneo: Opcion[];
+  proyectosKaneo?: Opcion[];
+  proyectosPorPortal?: Record<string, string[]>;
 };
 
 const ROLES: { valor: Rol; etiqueta: string; ayuda: string }[] = [
@@ -250,6 +253,7 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
   const [cliente, setCliente] = useState(grupo.cliente_nombre ?? "");
   const [meta, setMeta] = useState(grupo.meta_conexion_id ?? "");
   const [portal, setPortal] = useState(grupo.tenant_cliente_id ?? "");
+  const [proyecto, setProyecto] = useState(grupo.kaneo_project_id ?? "");
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState<string | null>(null);
 
@@ -263,6 +267,7 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
         cliente_nombre: cliente || null,
         meta_conexion_id: meta || null,
         tenant_cliente_id: portal || null,
+        kaneo_project_id: proyecto || null,
       });
       onGuardado(g);
       setMensaje("Guardado.");
@@ -323,6 +328,24 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
                   <option key={t.id} value={t.id}>{t.nombre}</option>
                 ))}
               </select>
+            </div>
+            <div className="flex flex-col gap-1 sm:col-span-2">
+              <label htmlFor={id("proyecto")} className={etiqueta}>Proyecto en Kaneo</label>
+              <select id={id("proyecto")} value={proyecto} onChange={(e) => setProyecto(e.target.value)} className={campo}>
+                <option value="">
+                  {portal && (datos.proyectosPorPortal?.[portal] ?? []).length
+                    ? `El del portal: ${(datos.proyectosPorPortal?.[portal] ?? []).join(", ")}`
+                    : "Ninguno"}
+                </option>
+                {(datos.proyectosKaneo ?? []).map((p) => (
+                  <option key={p.id} value={p.id}>{p.nombre}</option>
+                ))}
+              </select>
+              <p className="text-[11px] text-muted">
+                {proyecto || (portal && (datos.proyectosPorPortal?.[portal] ?? []).length)
+                  ? "En este grupo el cliente solo puede preguntar por el avance de este proyecto (tareas, estado y fechas, nunca quién las tiene), y sus pedidos llegan a Aprobaciones con el proyecto ya puesto."
+                  : "Sin proyecto, el bot no puede contarle el avance y sus pedidos llegan a Aprobaciones sin proyecto."}
+              </p>
             </div>
           </>
         )}
@@ -406,7 +429,18 @@ export default function WhatsAppPage() {
                 inicial={nueva}
                 personasKaneo={datos.personasKaneo}
                 onCreada={(p) => {
-                  setDatos((d) => (d ? { ...d, personas: [...d.personas, p], desconocidos: d.desconocidos.filter((x) => x.id !== p.telefono && x.id !== p.lid) } : d));
+                  // Si ya estaba (se le sumó el LID), se reemplaza en vez de duplicarla.
+                  setDatos((d) =>
+                    d
+                      ? {
+                          ...d,
+                          personas: d.personas.some((x) => x.id === p.id)
+                            ? d.personas.map((x) => (x.id === p.id ? p : x))
+                            : [...d.personas, p],
+                          desconocidos: d.desconocidos.filter((x) => x.id !== p.telefono && x.id !== p.lid),
+                        }
+                      : d
+                  );
                   setMostrarForm(false);
                 }}
               />

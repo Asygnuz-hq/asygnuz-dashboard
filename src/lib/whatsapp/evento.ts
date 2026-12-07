@@ -11,6 +11,8 @@ export type MensajeEntrante = {
   delBot: boolean;
   autorJid: string | null;
   autorTelefono: string | null;
+  // Id interno de WhatsApp (LID) de quien escribe, si vino.
+  autorLid: string | null;
   autorNombre: string | null;
   tipo: TipoMensaje;
   texto: string | null;
@@ -59,6 +61,7 @@ export function leerMensaje(evento: unknown): MensajeEntrante | null {
   const jids = candidatos.map(str).filter((v): v is string => Boolean(v));
   const autorTelefono = jids.map(telefonoDeJid).find(Boolean) ?? null;
   const autorJid = jids[0] ?? null;
+  const autorLid = idDeJid(jids.find((j) => j.endsWith("@lid")) ?? null);
 
   const m = obj(data.message);
   const ext = obj(m.extendedTextMessage);
@@ -98,6 +101,7 @@ export function leerMensaje(evento: unknown): MensajeEntrante | null {
     delBot: key.fromMe === true,
     autorJid,
     autorTelefono,
+    autorLid,
     autorNombre: str(data.pushName),
     tipo,
     texto,

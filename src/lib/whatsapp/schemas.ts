@@ -34,6 +34,7 @@ export const editarGrupoSchema = z
     cliente_nombre: z.preprocess(vacioANull, z.string().trim().max(120).nullable()).default(null),
     meta_conexion_id: uuidONull.default(null),
     tenant_cliente_id: uuidONull.default(null),
+    kaneo_project_id: z.preprocess(vacioANull, z.string().trim().max(64).nullable()).default(null),
   })
   // Publicar por su cuenta solo en grupos internos: con clientes, el bot
   // habla únicamente cuando lo llaman.

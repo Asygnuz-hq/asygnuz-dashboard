@@ -4,6 +4,7 @@ import { bodyValido } from "@/lib/api/validarBody";
 import { tenantIdValido as uuidValido } from "@/lib/portal/tenantId";
 import { ASYGNUZ_TENANT_ID } from "@/lib/constantes";
 import { editarGrupoSchema } from "@/lib/whatsapp/schemas";
+import { contextoKaneo } from "@/lib/propuestas/procesar";
 
 // PATCH /api/whatsapp/grupos/[id]
 // Tipo, modo y a qué datos tiene acceso el bot en el grupo de un cliente.
@@ -33,19 +34,35 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!data) return Response.json({ error: "Ese portal de cliente no existe." }, { status: 404 });
   }
 
-  // Un grupo interno nunca queda atado a los datos de un cliente.
-  const fila =
-    datos.tipo === "cliente"
-      ? datos
-      : { ...datos, cliente_nombre: null, meta_conexion_id: null, tenant_cliente_id: null };
+  if (datos.kaneo_project_id) {
+    const { proyectos } = await contextoKaneo(ASYGNUZ_TENANT_ID);
+    if (!proyectos.some((p) => p.id === datos.kaneo_project_id)) {
+      return Response.json({ error: "Ese proyecto no existe en Kaneo." }, { status: 404 });
+    }
+  }
 
-  const { data, error } = await admin
-    .from("wa_grupos")
-    .update(fila)
-    .eq("id", id)
-    .eq("tenant_id", ASYGNUZ_TENANT_ID)
-    .select("id, jid, nombre, tipo, modo, cliente_nombre, meta_conexion_id, tenant_cliente_id, creado_en")
-    .maybeSingle();
+  // Un grupo interno nunca queda atado a los datos de un cliente.
+  const fila: Record<string, unknown> =
+    datos.tipo === "cliente"
+      ? { ...datos }
+      : { ...datos, cliente_nombre: null, meta_conexion_id: null, tenant_cliente_id: null, kaneo_project_id: null };
+
+  const actualizar = (cambios: Record<string, unknown>) =>
+    admin.from("wa_grupos").update(cambios).eq("id", id).eq("tenant_id", ASYGNUZ_TENANT_ID).select("*").maybeSingle();
+
+  let { data, error } = await actualizar(fila);
+  // Sin schema-whatsapp-grupo-proyecto.sql la columna no existe: se guarda lo
+  // demás y solo se avisa si de verdad eligieron un proyecto.
+  if (error && /kaneo_project_id/.test(error.message)) {
+    if (datos.kaneo_project_id) {
+      return Response.json(
+        { error: "Para elegir el proyecto falta correr supabase/schema-whatsapp-grupo-proyecto.sql en Supabase." },
+        { status: 409 }
+      );
+    }
+    delete fila.kaneo_project_id;
+    ({ data, error } = await actualizar(fila));
+  }
   if (error) return Response.json({ error: error.message }, { status: 500 });
   if (!data) return Response.json({ error: "Grupo no encontrado." }, { status: 404 });
   return Response.json({ grupo: data });

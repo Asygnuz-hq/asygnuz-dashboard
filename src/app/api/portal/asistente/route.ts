@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { proyectosDelPortal } from "@/lib/asistente/kaneoDirecto";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { bloqueoMfa } from "@/lib/api/mfa";
@@ -161,6 +162,7 @@ export async function POST(request: Request) {
           clienteNombre: cliente.nombre,
           metaConexionIds: metaIds,
           tenantClienteId: cliente.id,
+          kaneoProyectoIds: await proyectosDelPortal(cliente.id),
         },
         origenPropuesta: "portal",
         meta: metaDelCliente(metaIds),

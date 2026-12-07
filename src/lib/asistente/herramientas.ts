@@ -11,7 +11,7 @@ import {
 import { getKaneoConfigForTenant } from "@/lib/kaneo/tenant-config";
 import { fetchInsights, fetchMonedaCuentaAnuncios, type MetaConexion } from "@/lib/meta/client";
 import { contextoKaneo } from "@/lib/propuestas/procesar";
-import { tareasAbiertasDe } from "./kaneoDirecto";
+import { avanceDeProyectos, tareasAbiertasDe } from "./kaneoDirecto";
 import { fechaValida } from "@/lib/propuestas/schemas";
 
 // Qué datos puede tocar el asistente. Lo decide el servidor según quién
@@ -27,6 +27,9 @@ export type Alcance =
       // grupo de WhatsApp, una). Las pone el servidor, nunca el modelo.
       metaConexionIds: string[];
       tenantClienteId: string | null;
+      // Proyectos de Kaneo de esta marca (los elige JM en /whatsapp o salen
+      // de su portal). El cliente solo puede preguntar por estos.
+      kaneoProyectoIds: string[];
     };
 
 export type ContextoAsistente = {
@@ -163,6 +166,19 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
         }),
     });
 
+    const avanceDelProyecto = betaZodTool({
+      name: "avance_del_proyecto",
+      description: `Avance del trabajo de ASYGNUZ para ${alcance.clienteNombre}: porcentaje, tareas en curso, en revisión, atrasadas y próximas entregas (14 días).`,
+      inputSchema: z.object({}),
+      run: () =>
+        seguro("avance_del_proyecto", async () => {
+          if (alcance.kaneoProyectoIds.length === 0) {
+            return "Esta marca todavía no tiene un proyecto conectado. Dile que el equipo le cuenta el avance directamente.";
+          }
+          return JSON.stringify(await avanceDeProyectos(ctx.tenantId, alcance.kaneoProyectoIds));
+        }),
+    });
+
     const anotarPedido = betaZodTool({
       name: "anotar_pedido",
       description:
@@ -173,11 +189,16 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
       }),
       run: (t) =>
         seguro("anotar_pedido", () =>
-          guardarPropuesta({ titulo: t.titulo, descripcion: `${alcance.clienteNombre}: ${t.descripcion}` })
+          guardarPropuesta({
+            titulo: t.titulo,
+            descripcion: `${alcance.clienteNombre}: ${t.descripcion}`,
+            // Con un solo proyecto, el pedido llega a Aprobaciones ya ubicado.
+            proyecto_id: alcance.kaneoProyectoIds.length === 1 ? alcance.kaneoProyectoIds[0] : null,
+          })
         ),
     });
 
-    return [pautaDeLaMarca, estadoDePiezas, anotarPedido];
+    return [pautaDeLaMarca, avanceDelProyecto, estadoDePiezas, anotarPedido];
   }
 
   // ---------- Equipo interno ----------
