@@ -9,7 +9,10 @@
 //  - Solo la cuenta dueña de la carpeta (JM) manda al dashboard lo que entra a
 //    la carpeta. Se identifica con su token de Google: no hay claves que copiar.
 //
-// Instalar: pegar este archivo y appsscript.json, y correr instalar() una vez.
+// Instalar: JM comparte este proyecto de Apps Script (y la carpeta) con cada
+// persona; cada una lo abre, elige instalar y le da Ejecutar → Permitir. El
+// activador corre con la cuenta de quien lo instaló, y cada persona guarda su
+// propio avance (propiedades de usuario), así que no se pisan entre sí.
 
 const DASHBOARD = "https://app.asygnuz.com/api/reuniones/ingresar";
 const CARPETA = "Reuniones ASYGNUZ";
@@ -26,7 +29,7 @@ function yo() {
 function instalar() {
   ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger("revisar").timeBased().everyMinutes(5).create();
-  PropertiesService.getScriptProperties().setProperty(
+  PropertiesService.getUserProperties().setProperty(
     "desde",
     new Date(Date.now() - DIAS_PRIMERA_VEZ * 86400000).toISOString()
   );
@@ -48,7 +51,7 @@ function carpetaCentral() {
 }
 
 function revisar() {
-  const props = PropertiesService.getScriptProperties();
+  const props = PropertiesService.getUserProperties();
   const desde = new Date(props.getProperty("desde") || Date.now() - 86400000);
   const hasta = new Date(Date.now() - REPOSO_MS);
   if (hasta <= desde) return;
@@ -148,7 +151,7 @@ function enviar(archivo, token) {
 
 // Para probar a mano: revisa otra vez los últimos 7 días.
 function probar() {
-  PropertiesService.getScriptProperties().setProperty(
+  PropertiesService.getUserProperties().setProperty(
     "desde",
     new Date(Date.now() - DIAS_PRIMERA_VEZ * 86400000).toISOString()
   );
