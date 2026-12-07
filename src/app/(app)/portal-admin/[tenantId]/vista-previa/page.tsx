@@ -81,7 +81,11 @@ function VistaPreviaInterior({ tenantId }: { tenantId: string }) {
         // Las piezas van por su propio endpoint (necesitan URL firmada), así
         // que se piden aparte. Si fallan, la vista previa igual se muestra.
         const piezasData = await api(`/api/portal-admin/clientes/${tenantId}/piezas`).catch(() => null);
-        setPiezas((piezasData?.piezas ?? []) as PiezaVista[]);
+        // Igual que en el portal: lo que ya pasó a la parrilla no sale como
+        // pieza por aprobar.
+        setPiezas(
+          ((piezasData?.piezas ?? []) as (PiezaVista & { archivada_en?: string | null })[]).filter((p) => !p.archivada_en)
+        );
       } catch (err) {
         setError(err instanceof Error ? err.message : "Error cargando la vista previa.");
       }

@@ -117,6 +117,8 @@ export const agregarPiezaAParrillaSchema = z.object({
   tipo: textoOpcional(60),
   linkDrive: z.string().trim().url("URL inválida").optional().or(z.literal("")),
   copy: textoOpcional(4000),
+  // Sacarla de la pantalla de aprobación en el mismo paso (por defecto sí).
+  quitarDeAprobacion: z.boolean().optional(),
 });
 
 export const importarContenidoSchema = z.object({

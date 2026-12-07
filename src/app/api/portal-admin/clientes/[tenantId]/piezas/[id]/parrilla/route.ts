@@ -29,6 +29,8 @@ const AVISO_MIGRACION = "Falta correr supabase/schema-portal-parrilla-v4.sql en 
 // como "Por publicar" (editada, revisada y aprobada; solo falta publicarla),
 // con el link de Drive. Una pieza puede ir más de una vez (como historia y
 // como post, o en dos días), pero no repetida en el mismo día y formato.
+// En el mismo paso sale de la pantalla de aprobación (archivada_en), salvo
+// que pidan dejarla: así no queda ruido en "por aprobar".
 export async function POST(request: Request, { params }: { params: Promise<{ tenantId: string; id: string }> }) {
   const { tenantId, id } = await params;
   if (!tenantIdValido(tenantId) || !tenantIdValido(id)) {
@@ -39,7 +41,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
 
   const validado = await bodyValido(request, agregarPiezaAParrillaSchema);
   if (validado instanceof Response) return validado;
-  const { fechaPublicacion, hora, tipo, linkDrive, copy } = validado.data;
+  const { fechaPublicacion, hora, tipo, linkDrive, copy, quitarDeAprobacion } = validado.data;
 
   const admin = createAdminClient();
   const { data: pieza, error: errorPieza } = await admin
@@ -113,5 +115,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
     const migracion = faltaMigracion(error.message);
     return Response.json({ error: migracion ? AVISO_MIGRACION : error.message }, { status: migracion ? 409 : 500 });
   }
-  return Response.json({ contenido: data });
+
+  // La fila de la parrilla ya quedó: si archivar falla, se avisa sin perderla.
+  if (quitarDeAprobacion === false || pieza.archivada_en) {
+    return Response.json({ contenido: data, pieza });
+  }
+  const { data: archivada, error: errorArchivar } = await admin
+    .from("portal_piezas")
+    .update({ archivada_en: new Date().toISOString() })
+    .eq("id", id)
+    .eq("tenant_id", tenantId)
+    .select()
+    .maybeSingle();
+  if (errorArchivar) {
+    const aviso = /archivada_en/.test(errorArchivar.message)
+      ? "Quedó en la parrilla, pero para sacarla de aprobación falta correr supabase/schema-portal-piezas-archivar.sql en Supabase."
+      : `Quedó en la parrilla, pero no se pudo sacar de aprobación: ${errorArchivar.message}`;
+    return Response.json({ contenido: data, pieza, aviso });
+  }
+  return Response.json({ contenido: data, pieza: archivada ?? pieza });
 }

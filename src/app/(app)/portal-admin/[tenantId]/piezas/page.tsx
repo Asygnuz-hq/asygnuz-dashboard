@@ -476,11 +476,14 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
           hora: form.hora,
           tipo: form.tipo,
           linkDrive: form.linkDrive.trim(),
+          // El servidor la saca de aprobación en el mismo paso.
+          quitarDeAprobacion: form.quitar,
         }),
       });
       setParrilla((prev) => ({ ...prev, [p.id]: [...(prev[p.id] ?? []), data.contenido] }));
+      if (data.pieza) setPiezas((prev) => prev.map((x) => (x.id === p.id ? data.pieza : x)));
       cerrarParrilla(p.id);
-      if (form.quitar && !p.archivada_en) await archivar(p.id, true);
+      if (data.aviso) setMessage(data.aviso);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "No se pudo pasar a la parrilla.");
     }
