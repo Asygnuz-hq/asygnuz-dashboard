@@ -5,17 +5,32 @@ import { validarBearerSecret } from "@/lib/bandeja/procesar";
 import { ASYGNUZ_TENANT_ID } from "@/lib/constantes";
 import { ingresarReunionSchema } from "@/lib/propuestas/schemas";
 import { procesarReunion } from "@/lib/propuestas/procesar";
+import { correoDeTokenGoogle } from "@/lib/propuestas/googleIdToken";
 
 // Procesar una reunión larga con Claude puede tardar más de un minuto.
 export const maxDuration = 300;
 
+// Dos formas de entrar: n8n con Bearer $REUNIONES_N8N_SECRET, o el script de
+// Apps Script de las transcripciones de Meet con el token de identidad de la
+// cuenta de Google (firmado por Google, sin secretos que copiar).
+async function autorizado(encabezado: string | null): Promise<boolean> {
+  if (validarBearerSecret(encabezado, process.env.REUNIONES_N8N_SECRET)) return true;
+  const token = encabezado?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (!token || token.split(".").length !== 3) return false;
+  try {
+    return (await correoDeTokenGoogle(token)) !== null;
+  } catch (err) {
+    console.error("[reuniones] no se pudo verificar el token de Google", err);
+    return false;
+  }
+}
+
 // POST /api/reuniones/ingresar
-// n8n manda aquí cada transcripción nueva de la carpeta de reuniones, con
-// Authorization: Bearer $REUNIONES_N8N_SECRET. Responde de inmediato (202) y
+// Llega cada transcripción nueva (Meet o n8n). Responde de inmediato (202) y
 // procesa con Claude después de responder. El tenant es siempre el de
 // ASYGNUZ: este flujo es de la operación interna, no de los clientes del SaaS.
 export async function POST(request: Request) {
-  if (!validarBearerSecret(request.headers.get("authorization"), process.env.REUNIONES_N8N_SECRET)) {
+  if (!(await autorizado(request.headers.get("authorization")))) {
     return Response.json({ error: "No autorizado." }, { status: 401 });
   }
 
