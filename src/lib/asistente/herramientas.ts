@@ -11,6 +11,7 @@ import {
 import { getKaneoConfigForTenant } from "@/lib/kaneo/tenant-config";
 import { fetchInsights, fetchMonedaCuentaAnuncios, type MetaConexion } from "@/lib/meta/client";
 import { contextoKaneo } from "@/lib/propuestas/procesar";
+import { tareasAbiertasDe } from "./kaneoDirecto";
 import { fechaValida } from "@/lib/propuestas/schemas";
 
 // Qué datos puede tocar el asistente. Lo decide el servidor según quién
@@ -230,25 +231,7 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
     run: () =>
       seguro("mis_tareas", async () => {
         if (!alcance.kaneoUserId) return "No sé cuál es tu usuario de Kaneo. Pídele a JM que lo asocie en la lista de WhatsApp.";
-        const { config, workspaceId } = await kaneoDelTenant();
-        const proyectos = (await fetchProjects(config, workspaceId)).filter((p) => !p.archivedAt);
-        const porProyecto = await Promise.all(
-          proyectos.map(async (p) =>
-            (await fetchProjectTasks(config, p.id).catch(() => []))
-              .filter((t) => t.assigneeId === alcance.kaneoUserId && t.status !== "done")
-              .map((t) => ({
-                proyecto: p.name,
-                numero: t.number,
-                titulo: t.title,
-                estado: t.status,
-                prioridad: t.priority,
-                fecha_limite: t.dueDate?.slice(0, 10) ?? null,
-              }))
-          )
-        );
-        const tareas = porProyecto
-          .flat()
-          .sort((a, b) => (a.fecha_limite ?? "9999").localeCompare(b.fecha_limite ?? "9999"));
+        const tareas = await tareasAbiertasDe(ctx.tenantId, alcance.kaneoUserId);
         return JSON.stringify({ total: tareas.length, tareas: tareas.slice(0, 60) });
       }),
   });

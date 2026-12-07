@@ -8,6 +8,7 @@ import type { Alcance, ContextoAsistente } from "@/lib/asistente/herramientas";
 import { enviarTexto, nombreDeGrupo, reaccionar } from "./evolution";
 import { idDeJid, leerMensaje, mencionaAlBot, type MensajeEntrante } from "./evento";
 import { detectarPedido } from "./pedidos";
+import { buscarAtajo } from "./atajos";
 
 // El asistente de WhatsApp es de la operación interna de ASYGNUZ.
 const TENANT = ASYGNUZ_TENANT_ID;
@@ -192,6 +193,27 @@ function contexto(alcance: Alcance): ContextoAsistente {
   return { tenantId: TENANT, alcance, origenPropuesta: "whatsapp", meta: metaDeAsygnuz };
 }
 
+// Respuestas sin IA (saludos, gracias, ayuda, mis tareas, carga). No cuentan
+// para el límite diario porque no gastan API. true si ya se respondió.
+async function responderConAtajo(m: MensajeEntrante, persona: Persona, grupoId: string | null): Promise<boolean> {
+  if (!m.texto || persona.rol === "cliente") return false;
+  const atajo = await buscarAtajo(
+    m.texto,
+    { nombre: persona.nombre, rol: persona.rol, kaneoUserId: persona.kaneo_user_id },
+    TENANT
+  ).catch((err) => {
+    console.error("[whatsapp] atajo", err);
+    return null;
+  });
+  if (!atajo) return false;
+  if (atajo.tipo === "reaccion") {
+    await reaccionar(m.clave, atajo.emoji).catch((err) => console.error("[whatsapp] reacción", err));
+  } else if (atajo.tipo === "texto") {
+    await enviarYGuardar(m.chatJid, atajo.texto, { grupoId });
+  }
+  return true;
+}
+
 // Un solo aviso al llegar al tope (el aviso mismo cuenta, así que después
 // del tope el bot ya no responde nada ese día).
 async function controlarLimite(persona: Persona, jid: string, grupoId: string | null): Promise<boolean> {
@@ -217,6 +239,7 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
   // ---------- Chat 1 a 1: solo admin, PM y equipo ----------
   if (!grupo) {
     if (!persona || persona.rol === "cliente" || !m.texto) return;
+    if (await responderConAtajo(m, persona, null)) return;
     if (!(await controlarLimite(persona, m.chatJid, null))) return;
     const { texto } = await responderAsistente(
       await historialChat(m.chatJid),
@@ -254,6 +277,8 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
   // ---------- Lo llamaron ----------
   if (grupo.modo === "silencio" || !persona || !m.texto) return;
   if (grupo.tipo === "interno" && persona.rol === "cliente") return;
+  // En un grupo de cliente los atajos internos (mis tareas, carga) no aplican.
+  if (grupo.tipo === "interno" && (await responderConAtajo(m, persona, grupo.id))) return;
   if (!(await controlarLimite(persona, m.chatJid, grupo.id))) return;
 
   // El grupo define los datos: en un grupo de cliente el alcance es ese
