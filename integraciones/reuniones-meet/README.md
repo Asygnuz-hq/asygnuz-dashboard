@@ -1,19 +1,21 @@
-# Reuniones → Aprobaciones (una carpeta para todos)
+# Reuniones → Aprobaciones
 
-Todo pasa por la carpeta compartida **Reuniones ASYGNUZ** (de juanmari838@gmail.com). Lo que entra ahí, el dashboard lo procesa: Claude arma el acta y propone tareas en Aprobaciones.
+Solo se procesa lo que entra a la carpeta compartida **Reuniones ASYGNUZ** (de juanmari838@gmail.com). Nadie expone sus reuniones personales.
 
-- **Automático:** cada persona que organiza reuniones (JM, Manuel, Andrés) instala este script en su cuenta. Cada 5 minutos copia sus **Notas de Gemini** nuevas (notas + transcripción) a la carpeta.
-- **A mano:** cualquiera puede soltar en la carpeta otra transcripción (Google Doc, .txt, .vtt, .srt, .md), por ejemplo de Fathom o Zoom.
-- **Quién manda al dashboard:** solo la cuenta dueña de la carpeta. Se identifica con su token de Google (sin claves); el dashboard solo acepta las cuentas de `REUNIONES_GOOGLE_EMAILS` en Vercel.
+- **Cuenta de reuniones (automático):** una cuenta que se usa solo para reuniones de trabajo. Manuel agenda y manda desde ahí el link de toda reunión de ASYGNUZ. En esa cuenta el script copia solo sus Notas de Gemini a la carpeta. Necesita Gemini (Google AI Pro o Workspace con Gemini).
+- **Cualquier otra reunión de trabajo (manual):** quien tenga las notas las arrastra a la carpeta: Notas de Gemini (moverlas, copiarlas o "Agregar acceso directo") o una transcripción de Fathom, Zoom, .txt, .vtt, .srt, .md.
+- **Envío al dashboard:** solo la cuenta dueña de la carpeta. Revisa cada 5 minutos todo lo que hay en la carpeta y manda lo que no ha enviado. Se identifica con su token de Google; el dashboard solo acepta las cuentas de `REUNIONES_GOOGLE_EMAILS` en Vercel.
 
-## Instalar (una vez por persona)
+## Instalar
 
-1. JM instala primero (crea la carpeta) y la comparte como **Editor** con Manuel y Andrés.
-2. Cada persona, con su cuenta: https://script.new → nombre "Reuniones al dashboard".
-3. Engranaje → marca "Mostrar el archivo de manifiesto appsscript.json en el editor".
-4. Pega `appsscript.json` y `Codigo.gs` (reemplaza todo).
-5. Elige `instalar` → Ejecutar → Revisar permisos → su cuenta → (Configuración avanzada → Ir a Reuniones al dashboard) → Permitir.
+Es un solo proyecto de Apps Script compartido. Cada persona guarda su propio avance.
 
-## En cada reunión
+1. **JM (dueño de la carpeta):** en el proyecto, elige `instalar` → Ejecutar → Permitir. Crea la carpeta y empieza a mandar lo que entre.
+2. JM comparte la carpeta y el proyecto como **Editor** con la cuenta de reuniones.
+3. **Cuenta de reuniones:** abre el proyecto, elige `instalarCuentaDeReuniones` → Ejecutar → Permitir.
 
-Activa **Tomar notas con Gemini** con transcripción. Sin Gemini, se puede soltar la transcripción a mano en la carpeta.
+Si la configuración de Google lo pide: Configuración avanzada → Ir a Reuniones al dashboard → Permitir.
+
+## En cada reunión de trabajo
+
+Activar **Tomar notas con Gemini** con transcripción, y al cerrar decir los compromisos con nombre y fecha.
