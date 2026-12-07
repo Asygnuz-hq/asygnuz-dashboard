@@ -1,6 +1,6 @@
 # Transcripciones de Meet → Aprobaciones
 
-Meet guarda cada transcripción en **Meet Recordings** (o **Grabaciones de Meet**) del Drive de quien organiza la reunión; esa carpeta no se puede cambiar. Este script corre en esa cuenta cada 5 minutos y manda las transcripciones nuevas a `/api/reuniones/ingresar`. No usa claves: se identifica con el token de la cuenta de Google y el dashboard solo acepta las cuentas de `REUNIONES_GOOGLE_EMAILS` (Vercel).
+Meet deja por cada reunión un documento **Notas de Gemini** (pestañas *Las notas* y *Transcripción*) en el Drive de quien la organiza: en la cuenta de JM queda en **Google Meet/<reunión>/**; en otras cuentas, en **Meet Recordings**. Esa carpeta no se puede cambiar, y no hace falta: el script busca esos documentos en todo el Drive. Este script corre en esa cuenta cada 5 minutos y manda las transcripciones nuevas a `/api/reuniones/ingresar`. No usa claves: se identifica con el token de la cuenta de Google y el dashboard solo acepta las cuentas de `REUNIONES_GOOGLE_EMAILS` (Vercel).
 
 ## Instalar (una vez por cada persona que organiza reuniones)
 
@@ -12,4 +12,4 @@ Meet guarda cada transcripción en **Meet Recordings** (o **Grabaciones de Meet*
 
 ## Para que Meet transcriba
 
-En la reunión: Actividades → Transcripciones → Iniciar transcripción. O en el evento de Calendar, "Transcripción automática". Requiere Google Workspace con transcripciones (Business Standard o superior).
+En la reunión: Actividades → Transcripciones → Iniciar transcripción. O en el evento de Calendar, "Transcripción automática". En la cuenta de JM (juanmari838@gmail.com) ya está activo con Gemini: activa "Tomar notas con Gemini" y la transcripción al empezar la reunión.

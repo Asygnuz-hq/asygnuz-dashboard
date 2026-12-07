@@ -1,26 +1,29 @@
-// Transcripciones de Google Meet → Aprobaciones del dashboard de ASYGNUZ.
+// Reuniones de Google Meet → Aprobaciones del dashboard de ASYGNUZ.
 //
-// Meet guarda cada transcripción como un Google Doc en la carpeta
-// "Meet Recordings" (o "Grabaciones de Meet") del Drive de quien organiza la
-// reunión. Este script corre en esa cuenta cada 5 minutos, toma las
-// transcripciones nuevas y las manda al dashboard, que arma el acta y propone
-// las tareas para aprobar. No usa claves: se identifica con el token de la
-// cuenta de Google, y el dashboard solo acepta las cuentas autorizadas.
+// Meet deja en Drive, por cada reunión, un documento "Notas de Gemini" con dos
+// pestañas (las notas y la transcripción). Según la cuenta, queda en
+// "Google Meet/<reunión>/" o en "Meet Recordings". Este script corre en esa
+// cuenta cada 5 minutos, busca esos documentos en todo el Drive y los manda
+// al dashboard, que arma el acta y propone las tareas para aprobar. No usa
+// claves: se identifica con el token de la cuenta de Google, y el dashboard
+// solo acepta las cuentas autorizadas (REUNIONES_GOOGLE_EMAILS en Vercel).
 //
 // Instalar: pegar este archivo y appsscript.json, y correr instalar() una vez.
 
 const DASHBOARD = "https://app.asygnuz.com/api/reuniones/ingresar";
-const CARPETAS = ["Meet Recordings", "Grabaciones de Meet"];
-const ES_TRANSCRIPCION = /(transcript|transcripci[oó]n|transcri[cç][aã]o)/i;
+const TITULOS = ["Notas de Gemini", "Notes by Gemini", "Gemini notes", "Transcript", "Transcripción"];
 // Meet sigue escribiendo el documento unos minutos después de la reunión:
 // solo se manda cuando lleva 10 minutos sin cambios.
 const REPOSO_MS = 10 * 60 * 1000;
+const DIAS_PRIMERA_VEZ = 7;
 
 function instalar() {
   ScriptApp.getProjectTriggers().forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger("revisar").timeBased().everyMinutes(5).create();
-  // La primera vez trae lo de los últimos 3 días.
-  PropertiesService.getScriptProperties().setProperty("desde", new Date(Date.now() - 3 * 86400000).toISOString());
+  PropertiesService.getScriptProperties().setProperty(
+    "desde",
+    new Date(Date.now() - DIAS_PRIMERA_VEZ * 86400000).toISOString()
+  );
   revisar();
 }
 
@@ -30,35 +33,50 @@ function revisar() {
   const hasta = new Date(Date.now() - REPOSO_MS);
   if (hasta <= desde) return;
 
-  const token = ScriptApp.getIdentityToken();
+  const titulos = TITULOS.map((t) => `title contains '${t}'`).join(" or ");
   const consulta =
-    "mimeType = 'application/vnd.google-apps.document' and trashed = false" +
+    `mimeType = 'application/vnd.google-apps.document' and trashed = false and (${titulos})` +
     ` and modifiedDate > '${desde.toISOString()}' and modifiedDate <= '${hasta.toISOString()}'`;
 
+  const token = ScriptApp.getIdentityToken();
+  const archivos = DriveApp.searchFiles(consulta);
   let enviados = 0;
-  for (const nombre of CARPETAS) {
-    const carpetas = DriveApp.getFoldersByName(nombre);
-    while (carpetas.hasNext()) {
-      const archivos = carpetas.next().searchFiles(consulta);
-      while (archivos.hasNext()) {
-        const archivo = archivos.next();
-        if (!ES_TRANSCRIPCION.test(archivo.getName())) continue;
-        if (enviar(archivo, token)) enviados++;
-      }
-    }
+  while (archivos.hasNext()) {
+    if (enviar(archivos.next(), token)) enviados++;
   }
   props.setProperty("desde", hasta.toISOString());
-  if (enviados) console.log(`Enviadas ${enviados} transcripciones.`);
+  if (enviados) console.log(`Enviadas ${enviados} reuniones.`);
+}
+
+// Texto de todas las pestañas del documento (notas y transcripción).
+function textoDelDocumento(id) {
+  const partes = [];
+  const recorrer = (pestanas) =>
+    pestanas.forEach((p) => {
+      const texto = p.asDocumentTab().getBody().getText().trim();
+      if (texto) partes.push(`=== ${p.getTitle()} ===\n${texto}`);
+      recorrer(p.getChildTabs());
+    });
+  recorrer(DocumentApp.openById(id).getTabs());
+  return partes.join("\n\n");
+}
+
+// El nombre de la reunión está en la carpeta ("Reu con lau - 2026/09/29 ...");
+// si Meet no tenía título, la carpeta lleva el código (abc-defg-hij).
+function tituloDeReunion(archivo, fecha) {
+  const padres = archivo.getParents();
+  const carpeta = padres.hasNext() ? padres.next().getName() : "";
+  const nombre = carpeta.replace(/\s*-\s*\d{4}\/\d{2}\/\d{2}.*$/, "").trim();
+  if (nombre && !/^[a-z]{3}-[a-z]{4}-[a-z]{3}$/.test(nombre) && !/^(Google Meet|Meet Recordings|Grabaciones de Meet)$/i.test(nombre)) {
+    return nombre.slice(0, 300);
+  }
+  return `Reunión del ${fecha}`;
 }
 
 function enviar(archivo, token) {
-  const transcripcion = DocumentApp.openById(archivo.getId()).getBody().getText();
-  if (transcripcion.trim().length < 200) return false;
-  const titulo = archivo
-    .getName()
-    .replace(/\s*[-–]\s*(transcript|transcripci[oó]n|transcri[cç][aã]o)\s*$/i, "")
-    .trim()
-    .slice(0, 300);
+  const transcripcion = textoDelDocumento(archivo.getId());
+  if (transcripcion.length < 200) return false;
+  const fecha = Utilities.formatDate(archivo.getDateCreated(), "America/Bogota", "yyyy-MM-dd");
   const respuesta = UrlFetchApp.fetch(DASHBOARD, {
     method: "post",
     contentType: "application/json",
@@ -66,8 +84,8 @@ function enviar(archivo, token) {
     payload: JSON.stringify({
       origen: "drive",
       origen_id: archivo.getId(),
-      titulo: titulo || archivo.getName().slice(0, 300),
-      fecha: Utilities.formatDate(archivo.getDateCreated(), "America/Bogota", "yyyy-MM-dd"),
+      titulo: tituloDeReunion(archivo, fecha),
+      fecha: fecha,
       enlace: archivo.getUrl(),
       transcripcion: transcripcion.slice(0, 400000),
     }),
@@ -78,8 +96,12 @@ function enviar(archivo, token) {
   return codigo >= 200 && codigo < 300;
 }
 
-// Para probar a mano sin esperar: manda las transcripciones de los últimos 3 días.
+// Para probar a mano: manda las reuniones de los últimos 7 días que aún no
+// hayan entrado (el dashboard ignora las repetidas).
 function probar() {
-  PropertiesService.getScriptProperties().setProperty("desde", new Date(Date.now() - 3 * 86400000).toISOString());
+  PropertiesService.getScriptProperties().setProperty(
+    "desde",
+    new Date(Date.now() - DIAS_PRIMERA_VEZ * 86400000).toISOString()
+  );
   revisar();
 }
