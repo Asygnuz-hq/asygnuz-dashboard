@@ -488,12 +488,27 @@ export default function GestionarClientePage({ params }: { params: Promise<{ ten
               <span>Apertura cinematográfica con logo</span>
             </label>
 
-            <label className="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer">
-              <input type="checkbox" checked={asistenteIa} onChange={(e) => setAsistenteIa(e.target.checked)} />
-              <Sparkle size={14} style={{ color: acento }} />
-              <span>Asistente IA en el portal (pauta, piezas y pedidos; máximo 20 preguntas al día por persona)</span>
-            </label>
           </div>
+
+          <label className="flex items-start gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3.5 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={asistenteIa}
+              onChange={(e) => setAsistenteIa(e.target.checked)}
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Sparkle size={16} style={{ color: acento }} />
+                Asistente IA en el portal
+              </span>
+              <span className="text-xs text-muted">
+                El cliente le pregunta por su pauta y sus piezas, y le deja pedidos que caen en Aprobaciones. Máximo
+                20 preguntas al día por persona. Pruébalo antes en «Ver como lo ve el cliente». Se guarda con «Guardar
+                marca y ficha».
+              </span>
+            </span>
+          </label>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Campo label="Tipo de proyecto" value={proyecto.tipo_proyecto} onChange={(v) => setProyecto({ ...proyecto, tipo_proyecto: v })} />

@@ -27,6 +27,8 @@ const chatSchema = z.object({
     )
     .min(1)
     .max(20),
+  // Solo para ASYGNUZ probándolo desde la vista previa de un portal.
+  vista_previa_tenant_id: z.string().trim().optional(),
 });
 
 // Bogotá no tiene horario de verano: siempre UTC-5.
@@ -73,21 +75,46 @@ export async function POST(request: Request) {
   if (!tenant || !tenantIdValido(tenant.id)) {
     return Response.json({ error: "Sin organización asignada." }, { status: 403 });
   }
-  // El equipo de ASYGNUZ usa el asistente interno, con otro alcance.
-  if (tenant.id === ASYGNUZ_TENANT_ID) {
-    return Response.json({ error: "Este asistente es para clientes. Usa el asistente del dashboard." }, { status: 403 });
-  }
-
-  const admin = createAdminClient();
-  const { data: fila } = await admin.from("tenants").select("modulos_habilitados").eq("id", tenant.id).maybeSingle();
-  const modulos = (fila?.modulos_habilitados ?? {}) as Record<string, unknown>;
-  if (modulos.portal_cliente !== true || modulos.asistente_ia !== true) {
-    return Response.json({ error: "El asistente no está activo en tu portal." }, { status: 403 });
-  }
 
   const validado = await bodyValido(request, chatSchema);
   if (validado instanceof Response) return validado;
   const mensajes = validado.data.mensajes;
+  const admin = createAdminClient();
+
+  // El cliente cuyos datos ve el asistente. Para un cliente, SIEMPRE el de su
+  // sesión. Para ASYGNUZ, solo en la vista previa de un portal y solo si la
+  // persona administra portales (las mismas que ya ven todos los portales).
+  let cliente: { id: string; nombre: string };
+  if (tenant.id === ASYGNUZ_TENANT_ID) {
+    const previa = validado.data.vista_previa_tenant_id;
+    if (!previa) {
+      return Response.json({ error: "Este asistente es para clientes. Usa el asistente del dashboard." }, { status: 403 });
+    }
+    const { data: puede } = await supabase.rpc("gestiona_portales");
+    if (puede !== true) {
+      return Response.json({ error: "Solo quien administra los portales puede probar el asistente de un cliente." }, { status: 403 });
+    }
+    if (!tenantIdValido(previa) || previa === ASYGNUZ_TENANT_ID) {
+      return Response.json({ error: "Cliente no válido." }, { status: 400 });
+    }
+    const { data: filaPrevia } = await admin
+      .from("tenants")
+      .select("id, nombre, modulos_habilitados")
+      .eq("id", previa)
+      .maybeSingle();
+    const modulosPrevia = (filaPrevia?.modulos_habilitados ?? {}) as Record<string, unknown>;
+    if (!filaPrevia || modulosPrevia.portal_cliente !== true) {
+      return Response.json({ error: "Ese cliente no tiene portal." }, { status: 404 });
+    }
+    cliente = { id: filaPrevia.id as string, nombre: filaPrevia.nombre as string };
+  } else {
+    const { data: fila } = await admin.from("tenants").select("modulos_habilitados").eq("id", tenant.id).maybeSingle();
+    const modulos = (fila?.modulos_habilitados ?? {}) as Record<string, unknown>;
+    if (modulos.portal_cliente !== true || modulos.asistente_ia !== true) {
+      return Response.json({ error: "El asistente no está activo en tu portal." }, { status: 403 });
+    }
+    cliente = tenant;
+  }
   const pregunta = [...mensajes].reverse().find((m) => m.rol === "usuario")?.texto;
   if (!pregunta) return Response.json({ error: "Falta la pregunta." }, { status: 400 });
 
@@ -110,14 +137,14 @@ export async function POST(request: Request) {
   // Se registra antes de llamar a Claude: varias pestañas a la vez también cuentan.
   const { data: registro } = await admin
     .from("portal_asistente_registro")
-    .insert({ tenant_id: tenant.id, user_id: user.id, pregunta: pregunta.slice(0, 2000) })
+    .insert({ tenant_id: cliente.id, user_id: user.id, pregunta: pregunta.slice(0, 2000) })
     .select("id")
     .single();
 
   const { data: vinculadas } = await admin
     .from("portal_meta_conexiones")
     .select("conexion_id")
-    .eq("tenant_id", tenant.id);
+    .eq("tenant_id", cliente.id);
   const metaIds = (vinculadas ?? []).map((f) => f.conexion_id as string);
 
   const nombre = typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name : "";
@@ -131,9 +158,9 @@ export async function POST(request: Request) {
         tenantId: ASYGNUZ_TENANT_ID,
         alcance: {
           tipo: "cliente",
-          clienteNombre: tenant.nombre,
+          clienteNombre: cliente.nombre,
           metaConexionIds: metaIds,
-          tenantClienteId: tenant.id,
+          tenantClienteId: cliente.id,
         },
         origenPropuesta: "portal",
         meta: metaDelCliente(metaIds),

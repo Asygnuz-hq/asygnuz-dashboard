@@ -13,8 +13,13 @@ const SUGERENCIAS = [
 // Burbuja del asistente en el portal del cliente, con los colores del
 // portal. El layout solo la monta si el cliente tiene "asistente_ia"; la
 // ruta /api/portal/asistente lo vuelve a exigir.
-export function AsistentePortal({ nombreMarca }: { nombreMarca: string }) {
-  const { mensajes, enviando, error, enviar: enviarPregunta, reiniciar } = useChatAsistente("/api/portal/asistente");
+// vistaPreviaTenantId: ASYGNUZ probándolo desde "Ver como lo ve el cliente";
+// la ruta solo lo acepta de quien administra portales.
+export function AsistentePortal({ nombreMarca, vistaPreviaTenantId }: { nombreMarca: string; vistaPreviaTenantId?: string }) {
+  const { mensajes, enviando, error, enviar: enviarPregunta, reiniciar } = useChatAsistente(
+    "/api/portal/asistente",
+    vistaPreviaTenantId ? { vista_previa_tenant_id: vistaPreviaTenantId } : undefined
+  );
   const [abierto, setAbierto] = useState(false);
   const [texto, setTexto] = useState("");
   const finRef = useRef<HTMLDivElement>(null);
@@ -57,7 +62,7 @@ export function AsistentePortal({ nombreMarca }: { nombreMarca: string }) {
           <div>
             <h2 className="text-sm font-semibold">Asistente de {nombreMarca}</h2>
             <p className="text-[11px]" style={{ color: "var(--p-muted)" }}>
-              Tu pauta, tus piezas y pedidos para el equipo
+              {vistaPreviaTenantId ? "Vista previa: así le responde al cliente" : "Tu pauta, tus piezas y pedidos para el equipo"}
             </p>
           </div>
           <div className="flex items-center gap-1">

@@ -24,7 +24,9 @@ export function AsistenteFlotante() {
 
   // En /asistente el chat ya ocupa la página: se oculta sin desmontarse, para
   // no perder la conversación de la burbuja.
-  const enPaginaAsistente = pathname === "/asistente" || pathname.startsWith("/asistente/");
+  // En la vista previa de un portal sale la burbuja del cliente, no esta.
+  const enPaginaAsistente =
+    pathname === "/asistente" || pathname.startsWith("/asistente/") || /^\/portal-admin\/[^/]+\/vista-previa/.test(pathname);
 
   return (
     <div className={enPaginaAsistente ? "hidden" : "print:hidden"}>

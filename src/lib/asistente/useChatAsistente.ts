@@ -7,7 +7,7 @@ export type MensajeVista = { rol: "usuario" | "asistente"; texto: string; propue
 // Estado y envío del chat del asistente. Lo comparten la burbuja del
 // dashboard (/api/asistente) y la del portal de clientes
 // (/api/portal/asistente): cambia el diseño, no el comportamiento.
-export function useChatAsistente(endpoint: string) {
+export function useChatAsistente(endpoint: string, extra?: Record<string, string>) {
   const [mensajes, setMensajes] = useState<MensajeVista[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +24,7 @@ export function useChatAsistente(endpoint: string) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Solo los últimos 20 mensajes: alcanza para el contexto y acota el costo.
-        body: JSON.stringify({ mensajes: historial.slice(-20).map(({ rol, texto }) => ({ rol, texto })) }),
+        body: JSON.stringify({ ...extra, mensajes: historial.slice(-20).map(({ rol, texto }) => ({ rol, texto })) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

@@ -15,6 +15,7 @@ import {
   type PiezaVista,
 } from "@/components/portal/VistaPortal";
 import { AperturaLogo } from "@/components/portal/AperturaLogo";
+import { AsistentePortal } from "@/components/portal/AsistentePortal";
 import {
   BotonTemaPortal,
   PortalThemeProvider,
@@ -195,6 +196,12 @@ function VistaPreviaInterior({ tenantId }: { tenantId: string }) {
           onDescargarArchivo={descargar}
           avance={avance}
         />
+      </div>
+
+      {/* El asistente del cliente, para probarlo con los datos de este cliente
+          aunque todavía no esté activo en su portal. */}
+      <div className="portal-shell" data-portal-mode={modo} style={{ "--portal-accent": acento } as React.CSSProperties}>
+        <AsistentePortal nombreMarca={nombreTenant ?? "la marca"} vistaPreviaTenantId={tenantId} />
       </div>
     </div>
   );
