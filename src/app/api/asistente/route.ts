@@ -4,6 +4,7 @@ import { bodyValido } from "@/lib/api/validarBody";
 import { requireApruebaPropuestas } from "@/lib/propuestas/auth";
 import { mensajeDeErrorClaude } from "@/lib/propuestas/extraccion";
 import { responderAsistente } from "@/lib/asistente/asistente";
+import { sinSecretos } from "@/lib/ia/claude";
 import { leerConexionConTokens, listarConexionesConTokens } from "@/lib/meta/conexion";
 
 // Una pregunta con varias consultas (Kaneo + Meta) puede tardar 30-60 s.
@@ -48,7 +49,7 @@ export async function POST(request: Request) {
   } catch (err) {
     console.error("[asistente]", err);
     const mensaje =
-      mensajeDeErrorClaude(err) ?? (err instanceof Error ? err.message : "El asistente no pudo responder.");
+      mensajeDeErrorClaude(err) ?? (err instanceof Error ? sinSecretos(err.message) : "El asistente no pudo responder.");
     return Response.json({ error: mensaje }, { status: 502 });
   }
 }

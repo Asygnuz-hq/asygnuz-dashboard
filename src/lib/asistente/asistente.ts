@@ -1,4 +1,5 @@
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { clienteClaude } from "@/lib/ia/claude";
 import { herramientasAsistente, type ContextoAsistente } from "./herramientas";
 
 // Sonnet: responde rápido y cuesta la mitad que Opus por token; el trabajo
@@ -81,16 +82,13 @@ export async function responderAsistente(
   ctx: ContextoAsistente,
   canal: Canal = { canal: "dashboard" }
 ): Promise<{ texto: string; propuestas: string[] }> {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    throw new Error("Falta ANTHROPIC_API_KEY en las variables de entorno.");
-  }
+  const client = clienteClaude();
   const historial = aMensajesApi(mensajes);
   if (historial.at(-1)?.role !== "user") {
     throw new Error("La conversación debe terminar con un mensaje de la persona.");
   }
 
   const propuestas: string[] = [];
-  const client = new Anthropic();
   const final = await client.beta.messages.toolRunner({
     model: MODELO_ASISTENTE,
     max_tokens: 8000,

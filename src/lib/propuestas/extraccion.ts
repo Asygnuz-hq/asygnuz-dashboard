@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { ClaveClaudeInvalida, clienteClaude } from "@/lib/ia/claude";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 // El helper de salida estructurada del SDK trabaja con zod v4; el resto del
 // dashboard sigue en v3 (validarBody), por eso este archivo importa zod/v4.
@@ -118,10 +119,7 @@ export async function extraerActa(input: {
   transcripcion: string;
   contexto: ContextoKaneo;
 }): Promise<{ acta: ActaExtraida; tokensEntrada: number; tokensSalida: number }> {
-  if (!process.env.ANTHROPIC_API_KEY) {
-    throw new Error("Falta ANTHROPIC_API_KEY en las variables de entorno.");
-  }
-  const client = new Anthropic();
+  const client = clienteClaude();
   const respuesta = await client.messages.parse({
     model: MODELO_REUNIONES,
     max_tokens: 12000,
@@ -148,6 +146,7 @@ export async function extraerActa(input: {
 }
 
 export function mensajeDeErrorClaude(err: unknown): string | null {
+  if (err instanceof ClaveClaudeInvalida) return err.message;
   if (err instanceof Anthropic.AuthenticationError) return "La clave de la API de Claude no es válida.";
   if (err instanceof Anthropic.RateLimitError) return "Claude está limitando las solicitudes. Intenta de nuevo en unos minutos.";
   if (err instanceof Anthropic.APIError) return `La API de Claude respondió con error ${err.status ?? ""}`.trim() + ".";

@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { sinSecretos } from "@/lib/ia/claude";
 import { fetchProjects, fetchProjectTasks, fetchWorkspaceMembers } from "@/lib/kaneo/client";
 import { KaneoHttpError } from "@/lib/kaneo/errores";
 import { getKaneoConfigForTenant, KaneoConfigError } from "@/lib/kaneo/tenant-config";
@@ -50,7 +51,7 @@ function mensajeDeError(err: unknown): string {
   if (deClaude) return deClaude;
   if (err instanceof KaneoConfigError) return err.message;
   if (err instanceof KaneoHttpError) return `Kaneo no respondió (HTTP ${err.status}).`;
-  if (err instanceof Error) return err.message;
+  if (err instanceof Error) return sinSecretos(err.message);
   return "Error desconocido al procesar la reunión.";
 }
 

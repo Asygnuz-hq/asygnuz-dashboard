@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { clienteClaude } from "@/lib/ia/claude";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod/v4";
 
@@ -28,7 +28,7 @@ export async function detectarPedido(
   // Mensajes muy cortos ("ok", "gracias") nunca son pedidos: no se gasta una llamada.
   if (!process.env.ANTHROPIC_API_KEY || texto.trim().length < 15) return null;
 
-  const respuesta = await new Anthropic().messages.parse({
+  const respuesta = await clienteClaude().messages.parse({
     model: MODELO_PEDIDOS,
     max_tokens: 2000,
     system: SISTEMA,

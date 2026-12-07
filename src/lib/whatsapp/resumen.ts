@@ -1,4 +1,4 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { clienteClaude } from "@/lib/ia/claude";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod/v4";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -67,7 +67,7 @@ async function resumirGrupo(grupo: Grupo, desde: string, fecha: string): Promise
 
   const descripcionGrupo =
     grupo.tipo === "cliente" ? `grupo con el cliente ${grupo.cliente_nombre ?? grupo.nombre}` : "grupo interno del equipo";
-  const respuesta = await new Anthropic().messages.parse({
+  const respuesta = await clienteClaude().messages.parse({
     model: MODELO_ASISTENTE,
     max_tokens: 6000,
     system: SISTEMA,

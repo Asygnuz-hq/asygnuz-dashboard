@@ -33,7 +33,7 @@ export function AsistenteFlotante() {
         aria-label="Asistente IA"
         className={`${abierto ? "flex" : "hidden"} fixed z-40 bottom-20 right-4 left-4 sm:left-auto ${
           grande ? "sm:w-[min(760px,calc(100vw-2rem))] h-[calc(100dvh-7rem)]" : "sm:w-[420px] h-[min(620px,calc(100dvh-7rem))]"
-        } glass bg-background/95 rounded-2xl border border-border shadow-2xl p-4 flex-col gap-3`}
+        } bg-background rounded-2xl border border-border shadow-2xl p-4 flex-col gap-3`}
       >
         <header className="flex items-center justify-between gap-2">
           <div>
