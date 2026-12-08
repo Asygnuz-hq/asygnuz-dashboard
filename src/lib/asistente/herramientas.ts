@@ -13,13 +13,33 @@ import { fetchInsights, fetchMonedaCuentaAnuncios, type MetaConexion } from "@/l
 import { contextoKaneo } from "@/lib/propuestas/procesar";
 import { avanceDeProyectos, tareasAbiertasDe } from "./kaneoDirecto";
 import { fechaValida } from "@/lib/propuestas/schemas";
+import {
+  enfoqueLimitaProyectos,
+  enfoqueVeCarga,
+  enfoqueVeParrilla,
+  enfoqueVePauta,
+  proyectoEnEnfoque,
+  type Enfoque,
+} from "./enfoque";
+import {
+  cancelarRecordatorio,
+  crearRecordatorio,
+  listarRecordatorios,
+  type QuienProgramaWa,
+} from "@/lib/whatsapp/recordatorios";
 
 // Qué datos puede tocar el asistente. Lo decide el servidor según quién
 // pregunta y desde dónde (dashboard, chat 1 a 1 o grupo); nunca el modelo.
 // En un grupo de cliente no existe ninguna herramienta que lea datos de otro
 // cliente o del equipo: el bloqueo no depende de que la IA obedezca.
 export type Alcance =
-  | { tipo: "interno"; rol: "admin" | "pm" | "equipo"; kaneoUserId: string | null }
+  | {
+      tipo: "interno";
+      rol: "admin" | "pm" | "equipo";
+      kaneoUserId: string | null;
+      // En un grupo: de qué se habla ahí (ver enfoque.ts). Sin valor, "todo".
+      enfoque?: Enfoque;
+    }
   | {
       tipo: "cliente";
       clienteNombre: string;
@@ -43,6 +63,9 @@ export type ContextoAsistente = {
     listar: () => Promise<MetaConexion[]>;
     leer: (id: string) => Promise<MetaConexion | null>;
   };
+  // Solo desde WhatsApp: dónde se está hablando y quién de la lista escribe.
+  // Con esto se programan recordatorios en ese mismo chat.
+  whatsapp?: { chatJid: string; grupoId: string | null; persona: QuienProgramaWa | null };
 };
 
 // Una herramienta que falla le devuelve el motivo al modelo en vez de cortar
@@ -87,6 +110,12 @@ async function resumenPauta(conexion: MetaConexion, desde?: string, hasta?: stri
   });
 }
 
+function isoBogota(desplazamientoDias = 0): string {
+  return new Date(Date.now() - 5 * 3600_000 + desplazamientoDias * 86400_000).toISOString().slice(0, 10);
+}
+
+const escaparLike = (t: string) => t.replace(/[%_\\]/g, "\\$&");
+
 const periodo = {
   desde: z.string().optional().describe("AAAA-MM-DD"),
   hasta: z.string().optional().describe("AAAA-MM-DD"),
@@ -126,6 +155,43 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
       : "Listo: quedó en la bandeja de aprobaciones. Aún no está en Kaneo; el PM la revisa.";
   }
 
+  // Recordatorios: solo por WhatsApp y solo para el equipo (en un grupo de
+  // cliente los programa alguien del equipo, nunca el cliente).
+  function herramientasRecordatorio() {
+    const wa = ctx.whatsapp;
+    const persona = wa?.persona;
+    if (!wa || !persona || persona.rol === "cliente") return [];
+    const crear = betaZodTool({
+      name: "crear_recordatorio",
+      description:
+        "Programa un recordatorio que el bot publica a la hora indicada en este mismo chat, etiquetando a las personas que digan. Úsala cuando pidan 'recuérdame', 'recuérdale a', 'avísale a' o algo parecido con una fecha u hora.",
+      inputSchema: z.object({
+        fecha_hora: z.string().describe("Fecha y hora de Colombia, formato AAAA-MM-DD HH:MM en 24 horas. Si no dicen hora, usa 08:00."),
+        texto: z.string().describe("Qué hay que recordar, corto y claro, como se le diría a la persona"),
+        mencionar: z
+          .array(z.string())
+          .optional()
+          .describe("Nombres de las personas a etiquetar tal como los dijeron. Para quien lo pide, 'yo'."),
+        repetir: z.enum(["diario", "lunes_a_viernes", "semanal", "mensual"]).nullable().optional(),
+        en_privado: z.boolean().optional().describe("true si lo quiere por chat privado y no en este chat"),
+      }),
+      run: (r) => seguro("crear_recordatorio", () => crearRecordatorio({ chatJid: wa.chatJid, grupoId: wa.grupoId }, persona, r)),
+    });
+    const listar = betaZodTool({
+      name: "mis_recordatorios",
+      description: "Recordatorios pendientes que programó esta persona o que están programados en este chat, con su id.",
+      inputSchema: z.object({}),
+      run: () => seguro("mis_recordatorios", () => listarRecordatorios(persona, wa.chatJid)),
+    });
+    const cancelar = betaZodTool({
+      name: "cancelar_recordatorio",
+      description: "Cancela un recordatorio pendiente por su id (sácalo antes con mis_recordatorios).",
+      inputSchema: z.object({ id: z.string() }),
+      run: ({ id }) => seguro("cancelar_recordatorio", () => cancelarRecordatorio(persona, id)),
+    });
+    return [crear, listar, cancelar];
+  }
+
   // ---------- Grupo de WhatsApp o portal de un cliente: solo sus datos ----------
   if (ctx.alcance.tipo === "cliente") {
     const alcance = ctx.alcance;
@@ -149,7 +215,7 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
 
     const estadoDePiezas = betaZodTool({
       name: "estado_de_piezas",
-      description: `Piezas de contenido de ${alcance.clienteNombre} en el portal: título, estado (grabación, revisión, edición, publicado) y fecha de publicación.`,
+      description: `Parrilla de contenido de ${alcance.clienteNombre}: cada pieza con título, formato, estado (grabación, edición, revisión, publicado) y fecha de publicación. Solo lectura.`,
       inputSchema: z.object({}),
       run: () =>
         seguro("estado_de_piezas", async () => {
@@ -198,19 +264,79 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
         ),
     });
 
-    return [pautaDeLaMarca, avanceDelProyecto, estadoDePiezas, anotarPedido];
+    const misPedidos = betaZodTool({
+      name: "mis_pedidos",
+      description: `Pedidos que ${alcance.clienteNombre} le ha hecho al equipo (por WhatsApp o el portal) en los últimos 60 días y en qué van.`,
+      inputSchema: z.object({}),
+      run: () =>
+        seguro("mis_pedidos", async () => {
+          const admin = createAdminClient();
+          // Los pedidos se guardan como "Marca: lo que pidió". El nombre del
+          // grupo y el del portal pueden no ser idénticos: se buscan los dos.
+          const nombres = new Set([alcance.clienteNombre.trim()]);
+          if (alcance.tenantClienteId) {
+            const { data } = await admin.from("tenants").select("nombre").eq("id", alcance.tenantClienteId).maybeSingle();
+            if (data?.nombre) nombres.add((data.nombre as string).trim());
+          }
+          const desde = new Date(Date.now() - 60 * 86400_000).toISOString();
+          const filas = (
+            await Promise.all(
+              [...nombres].filter(Boolean).map(async (n) => {
+                const { data, error } = await admin
+                  .from("ia_propuestas")
+                  .select("id, titulo, estado, creado_en")
+                  .eq("tenant_id", ctx.tenantId)
+                  .in("origen", ["whatsapp", "portal"])
+                  .ilike("descripcion", `${escaparLike(n)}:%`)
+                  .gte("creado_en", desde)
+                  .order("creado_en", { ascending: false })
+                  .limit(30);
+                if (error) throw error;
+                return data ?? [];
+              })
+            )
+          ).flat();
+          const unicos = [...new Map(filas.map((f) => [f.id, f])).values()];
+          // Al cliente no se le dice "descartada" ni el motivo: es interno.
+          const estado: Record<string, string> = {
+            pendiente: "en revisión del equipo",
+            aprobada: "aprobado, ya está en el plan de trabajo",
+            descartada: "revisado por el equipo",
+            error: "en revisión del equipo",
+          };
+          return JSON.stringify(
+            unicos.map((f) => ({ pedido: f.titulo, estado: estado[f.estado as string] ?? "en revisión", fecha: (f.creado_en as string).slice(0, 10) }))
+          );
+        }),
+    });
+
+    return [pautaDeLaMarca, avanceDelProyecto, estadoDePiezas, misPedidos, anotarPedido, ...herramientasRecordatorio()];
   }
 
   // ---------- Equipo interno ----------
   const alcance = ctx.alcance;
-  const veDinero = alcance.rol === "admin" || alcance.rol === "pm";
+  const enfoque: Enfoque = alcance.enfoque ?? "todo";
+  const veDinero = (alcance.rol === "admin" || alcance.rol === "pm") && enfoqueVePauta(enfoque);
+  const enEnfoque = (nombreProyecto: string) => proyectoEnEnfoque(nombreProyecto, enfoque);
+  const fueraDeEnfoque =
+    enfoque === "marketing"
+      ? "En este grupo solo se ven proyectos de marketing ([Growth])."
+      : "En este grupo solo se ven proyectos de software ([Software]).";
+
+  // Proyectos y personas de Kaneo, ya filtrados por el enfoque del grupo.
+  let contextoFiltrado: ReturnType<typeof contextoKaneo> | null = null;
+  const kaneoDelEnfoque = () =>
+    (contextoFiltrado ??= contextoKaneo(ctx.tenantId).then((c) => ({
+      ...c,
+      proyectos: c.proyectos.filter((p) => enEnfoque(p.nombre)),
+    })));
 
   const proyectosYPersonas = betaZodTool({
     name: "proyectos_y_personas",
     description:
       "Lista los proyectos activos y las personas del equipo en Kaneo, con sus ids. Úsala antes de consultar las tareas de un proyecto o de proponer una tarea.",
     inputSchema: z.object({}),
-    run: () => seguro("proyectos_y_personas", async () => JSON.stringify(await contextoKaneo(ctx.tenantId))),
+    run: () => seguro("proyectos_y_personas", async () => JSON.stringify(await kaneoDelEnfoque())),
   });
 
   const tareasDeProyecto = betaZodTool({
@@ -225,9 +351,11 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
       seguro("tareas_de_proyecto", async () => {
         const { config, workspaceId } = await kaneoDelTenant();
         const proyectos = await fetchProjects(config, workspaceId);
-        if (!proyectos.some((p) => p.id === proyecto_id)) {
+        const proyecto = proyectos.find((p) => p.id === proyecto_id);
+        if (!proyecto) {
           return "Ese proyecto no existe en Kaneo. Usa proyectos_y_personas para ver los ids.";
         }
+        if (!enEnfoque(proyecto.name)) return fueraDeEnfoque;
         const tareas = (await fetchProjectTasks(config, proyecto_id)).filter(
           (t) => incluir_cerradas || t.status !== "done"
         );
@@ -252,7 +380,7 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
     run: () =>
       seguro("mis_tareas", async () => {
         if (!alcance.kaneoUserId) return "No sé cuál es tu usuario de Kaneo. Pídele a JM que lo asocie en la lista de WhatsApp.";
-        const tareas = await tareasAbiertasDe(ctx.tenantId, alcance.kaneoUserId);
+        const tareas = (await tareasAbiertasDe(ctx.tenantId, alcance.kaneoUserId)).filter((t) => enEnfoque(t.proyecto));
         return JSON.stringify({ total: tareas.length, tareas: tareas.slice(0, 60) });
       }),
   });
@@ -322,10 +450,123 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
       fecha_limite: z.string().nullable().describe("AAAA-MM-DD o null"),
       prioridad: z.enum(["no-priority", "low", "medium", "high", "urgent"]),
     }),
-    run: (t) => seguro("proponer_tarea", () => guardarPropuesta(t)),
+    run: (t) =>
+      seguro("proponer_tarea", async () => {
+        if (enfoqueLimitaProyectos(enfoque) && t.proyecto_id) {
+          const { proyectos } = await kaneoDelEnfoque();
+          if (!proyectos.some((p) => p.id === t.proyecto_id)) return fueraDeEnfoque;
+        }
+        return guardarPropuesta(t);
+      }),
   });
 
-  const herramientas = [proyectosYPersonas, tareasDeProyecto, misTareas, cargaDelEquipo, reunionesRecientes, proponerTarea];
+  const parrilla = betaZodTool({
+    name: "parrilla",
+    description:
+      "Parrilla de contenido de los clientes: pieza, cliente, formato, plataforma, fecha y hora de publicación, estado (grabacion, edicion, revision, publicado) y aprobación del cliente. Sin fechas trae desde ayer hasta 14 días adelante. Solo lectura.",
+    inputSchema: z.object({
+      cliente: z.string().optional().describe("Nombre o parte del nombre del cliente"),
+      ...periodo,
+      estado: z.enum(["grabacion", "edicion", "revision", "publicado"]).optional(),
+    }),
+    run: ({ cliente, desde, hasta, estado }) =>
+      seguro("parrilla", async () => {
+        const admin = createAdminClient();
+        let tenantIds: string[] | null = null;
+        if (cliente?.trim()) {
+          const { data } = await admin
+            .from("tenants")
+            .select("id")
+            .ilike("nombre", `%${escaparLike(cliente.trim())}%`)
+            .neq("id", ctx.tenantId);
+          if (!data?.length) return "No encontré un cliente con ese nombre en el portal.";
+          tenantIds = data.map((t) => t.id as string);
+        }
+        let consulta = admin
+          .from("portal_contenido")
+          .select("*, tenants(nombre)")
+          .gte("fecha_publicacion", fechaValida(desde) ? desde : isoBogota(-1))
+          .lte("fecha_publicacion", fechaValida(hasta) ? hasta : isoBogota(14))
+          .order("fecha_publicacion")
+          .limit(120);
+        if (tenantIds) consulta = consulta.in("tenant_id", tenantIds);
+        if (estado) consulta = consulta.eq("estado", estado);
+        const { data, error } = await consulta;
+        if (error) throw error;
+        return JSON.stringify(
+          (data ?? []).map((p) => ({
+            cliente: (p.tenants as { nombre?: string } | null)?.nombre ?? null,
+            pieza: p.titulo,
+            formato: p.tipo ?? null,
+            plataforma: p.plataforma ?? null,
+            fecha: p.fecha_publicacion,
+            hora: p.hora ?? null,
+            estado: p.estado,
+            aprobacion_cliente: p.aprobacion_cliente ?? null,
+            campana: p.campana ?? null,
+          }))
+        );
+      }),
+  });
+
+  const aprobaciones = betaZodTool({
+    name: "aprobaciones",
+    description:
+      "Lee la bandeja de Aprobaciones: tareas propuestas (de reuniones, del chat y pedidos de clientes) que Manuel aprueba en el dashboard antes de pasar a Kaneo. Trae título, proyecto, responsable, fecha límite, origen y estado. Por defecto las pendientes. Solo lectura.",
+    inputSchema: z.object({
+      estado: z.enum(["pendiente", "aprobada", "descartada"]).optional(),
+      dias: z.number().int().min(1).max(90).optional().describe("Para aprobadas o descartadas: cuántos días atrás (14 por defecto)"),
+    }),
+    run: ({ estado, dias }) =>
+      seguro("aprobaciones", async () => {
+        const { proyectos, personas } = await kaneoDelEnfoque();
+        const elegido = estado ?? "pendiente";
+        let consulta = createAdminClient()
+          .from("ia_propuestas")
+          .select("titulo, descripcion, estado, origen, kaneo_project_id, kaneo_user_id, responsable_mencionado, fecha_limite, prioridad, creado_en, decidido_en")
+          .eq("tenant_id", ctx.tenantId)
+          .eq("estado", elegido)
+          .order("creado_en", { ascending: false })
+          .limit(60);
+        if (elegido !== "pendiente") {
+          consulta = consulta.gte("creado_en", new Date(Date.now() - (dias ?? 14) * 86400_000).toISOString());
+        }
+        if (enfoqueLimitaProyectos(enfoque)) {
+          if (!proyectos.length) return JSON.stringify({ total: 0, propuestas: [] });
+          consulta = consulta.in("kaneo_project_id", proyectos.map((p) => p.id));
+        }
+        const { data, error } = await consulta;
+        if (error) throw error;
+        const proyecto = new Map(proyectos.map((p) => [p.id, p.nombre]));
+        const persona = new Map(personas.map((p) => [p.id, p.nombre]));
+        return JSON.stringify({
+          total: data?.length ?? 0,
+          propuestas: (data ?? []).map((p) => ({
+            titulo: p.titulo,
+            detalle: (p.descripcion as string).slice(0, 240),
+            proyecto: p.kaneo_project_id ? proyecto.get(p.kaneo_project_id as string) ?? null : null,
+            responsable: p.kaneo_user_id ? persona.get(p.kaneo_user_id as string) ?? null : p.responsable_mencionado,
+            fecha_limite: p.fecha_limite,
+            prioridad: p.prioridad,
+            origen: p.origen,
+            propuesta_el: (p.creado_en as string).slice(0, 10),
+            decidida_el: p.decidido_en ? (p.decidido_en as string).slice(0, 10) : null,
+          })),
+        });
+      }),
+  });
+
+  const herramientas = [
+    proyectosYPersonas,
+    tareasDeProyecto,
+    misTareas,
+    ...(enfoqueVeCarga(enfoque) ? [cargaDelEquipo] : []),
+    reunionesRecientes,
+    proponerTarea,
+    ...(enfoqueVeParrilla(enfoque) ? [parrilla] : []),
+    aprobaciones,
+    ...herramientasRecordatorio(),
+  ];
   if (!veDinero) return herramientas;
 
   const clientesConPauta = betaZodTool({

@@ -13,6 +13,8 @@ type Persona = {
   kaneo_user_id: string | null;
   bloqueado: boolean;
   limite_diario: number;
+  // Solo rol cliente: a qué cliente (tenant) pertenece.
+  tenant_cliente_id?: string | null;
 };
 type Grupo = {
   id: string;
@@ -24,6 +26,7 @@ type Grupo = {
   meta_conexion_id: string | null;
   tenant_cliente_id: string | null;
   kaneo_project_id?: string | null;
+  enfoque?: "general" | "marketing" | "software" | "direccion" | null;
 };
 type Desconocido = { id: string; esTelefono: boolean; nombre: string | null; mensajes: number };
 type Opcion = { id: string; nombre: string };
@@ -37,19 +40,20 @@ type Datos = {
   personasKaneo: Opcion[];
   proyectosKaneo?: Opcion[];
   proyectosPorPortal?: Record<string, string[]>;
+  proyectosPorEnfoque?: { marketing: string[]; software: string[] };
 };
 
 const ROLES: { valor: Rol; etiqueta: string; ayuda: string }[] = [
   { valor: "admin", etiqueta: "Admin", ayuda: "Todo" },
   { valor: "pm", etiqueta: "PM", ayuda: "Todo menos la lista" },
   { valor: "equipo", etiqueta: "Equipo", ayuda: "Sin pauta ni plata" },
-  { valor: "cliente", etiqueta: "Cliente", ayuda: "Solo su grupo" },
+  { valor: "cliente", etiqueta: "Cliente", ayuda: "Solo sus datos" },
 ];
 
 const MODOS = [
   { valor: "silencio", etiqueta: "Silencio: solo lee y resume" },
   { valor: "mencion", etiqueta: "Mención: responde si lo llaman" },
-  { valor: "activo", etiqueta: "Activo: además publica el resumen" },
+  { valor: "activo", etiqueta: "Activo: además publica la agenda de la mañana y el resumen del día" },
 ] as const;
 
 const campo =
@@ -74,11 +78,13 @@ async function pedir(url: string, method: string, body?: unknown) {
 function FilaPersona({
   persona,
   personasKaneo,
+  clientes,
   onCambio,
   onError,
 }: {
   persona: Persona;
   personasKaneo: Opcion[];
+  clientes: Opcion[];
   onCambio: (p: Persona | null) => void;
   onError: (m: string) => void;
 }) {
@@ -114,6 +120,13 @@ function FilaPersona({
       <div className="md:col-span-3">
         <p className="text-sm font-semibold">{persona.nombre}</p>
         <p className="text-xs text-muted">+{persona.telefono}{persona.lid ? ` · LID ${persona.lid}` : ""}</p>
+        {persona.rol === "cliente" && (
+          <p className={`text-xs font-semibold ${persona.tenant_cliente_id ? "text-foreground" : "text-amber-500"}`}>
+            {persona.tenant_cliente_id
+              ? `Cliente · ${clientes.find((c) => c.id === persona.tenant_cliente_id)?.nombre ?? "?"}`
+              : "Elige a qué cliente pertenece"}
+          </p>
+        )}
       </div>
       <div className="md:col-span-2 flex flex-col gap-1">
         <label htmlFor={id("rol")} className={etiqueta}>Rol</label>
@@ -123,21 +136,39 @@ function FilaPersona({
           ))}
         </select>
       </div>
-      <div className="md:col-span-3 flex flex-col gap-1">
-        <label htmlFor={id("kaneo")} className={etiqueta}>Usuario en Kaneo</label>
-        <select
-          id={id("kaneo")}
-          value={persona.kaneo_user_id ?? ""}
-          disabled={ocupado}
-          onChange={(e) => guardar({ kaneo_user_id: e.target.value || null })}
-          className={campo}
-        >
-          <option value="">Sin asociar</option>
-          {personasKaneo.map((k) => (
-            <option key={k.id} value={k.id}>{k.nombre}</option>
-          ))}
-        </select>
-      </div>
+      {persona.rol === "cliente" ? (
+        <div className="md:col-span-3 flex flex-col gap-1">
+          <label htmlFor={id("cliente")} className={etiqueta}>Cliente</label>
+          <select
+            id={id("cliente")}
+            value={persona.tenant_cliente_id ?? ""}
+            disabled={ocupado}
+            onChange={(e) => guardar({ tenant_cliente_id: e.target.value || null })}
+            className={campo}
+          >
+            <option value="">Sin asociar</option>
+            {clientes.map((c) => (
+              <option key={c.id} value={c.id}>{c.nombre}</option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div className="md:col-span-3 flex flex-col gap-1">
+          <label htmlFor={id("kaneo")} className={etiqueta}>Usuario en Kaneo</label>
+          <select
+            id={id("kaneo")}
+            value={persona.kaneo_user_id ?? ""}
+            disabled={ocupado}
+            onChange={(e) => guardar({ kaneo_user_id: e.target.value || null })}
+            className={campo}
+          >
+            <option value="">Sin asociar</option>
+            {personasKaneo.map((k) => (
+              <option key={k.id} value={k.id}>{k.nombre}</option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="md:col-span-1 flex flex-col gap-1">
         <label htmlFor={id("limite")} className={etiqueta}>Límite/día</label>
         <input
@@ -174,10 +205,12 @@ function FilaPersona({
 function FormPersona({
   inicial,
   personasKaneo,
+  clientes,
   onCreada,
 }: {
   inicial: { telefono: string; lid: string; nombre: string } | null;
   personasKaneo: Opcion[];
+  clientes: Opcion[];
   onCreada: (p: Persona) => void;
 }) {
   const [telefono, setTelefono] = useState(inicial?.telefono ?? "");
@@ -185,6 +218,7 @@ function FormPersona({
   const [nombre, setNombre] = useState(inicial?.nombre ?? "");
   const [rol, setRol] = useState<Rol>("equipo");
   const [kaneo, setKaneo] = useState("");
+  const [cliente, setCliente] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -198,7 +232,8 @@ function FormPersona({
         lid: lid || null,
         nombre,
         rol,
-        kaneo_user_id: kaneo || null,
+        kaneo_user_id: rol === "cliente" ? null : kaneo || null,
+        tenant_cliente_id: rol === "cliente" ? cliente || null : null,
       });
       onCreada(persona);
     } catch (err) {
@@ -230,15 +265,27 @@ function FormPersona({
           ))}
         </select>
       </div>
-      <div className="md:col-span-2 flex flex-col gap-1">
-        <label htmlFor="nueva-kaneo" className={etiqueta}>Kaneo</label>
-        <select id="nueva-kaneo" value={kaneo} onChange={(e) => setKaneo(e.target.value)} className={campo}>
-          <option value="">Sin asociar</option>
-          {personasKaneo.map((k) => (
-            <option key={k.id} value={k.id}>{k.nombre}</option>
-          ))}
-        </select>
-      </div>
+      {rol === "cliente" ? (
+        <div className="md:col-span-2 flex flex-col gap-1">
+          <label htmlFor="nueva-cliente" className={etiqueta}>Cliente</label>
+          <select id="nueva-cliente" value={cliente} onChange={(e) => setCliente(e.target.value)} required className={campo}>
+            <option value="">Elige el cliente</option>
+            {clientes.map((c) => (
+              <option key={c.id} value={c.id}>{c.nombre}</option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div className="md:col-span-2 flex flex-col gap-1">
+          <label htmlFor="nueva-kaneo" className={etiqueta}>Kaneo</label>
+          <select id="nueva-kaneo" value={kaneo} onChange={(e) => setKaneo(e.target.value)} className={campo}>
+            <option value="">Sin asociar</option>
+            {personasKaneo.map((k) => (
+              <option key={k.id} value={k.id}>{k.nombre}</option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="md:col-span-1">
         <button type="submit" disabled={enviando} className={`${botonPrincipal} w-full`}>Agregar</button>
       </div>
@@ -254,6 +301,7 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
   const [meta, setMeta] = useState(grupo.meta_conexion_id ?? "");
   const [portal, setPortal] = useState(grupo.tenant_cliente_id ?? "");
   const [proyecto, setProyecto] = useState(grupo.kaneo_project_id ?? "");
+  const [enfoque, setEnfoque] = useState<NonNullable<Grupo["enfoque"]>>(grupo.enfoque ?? "general");
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState<string | null>(null);
 
@@ -268,6 +316,7 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
         meta_conexion_id: meta || null,
         tenant_cliente_id: portal || null,
         kaneo_project_id: proyecto || null,
+        enfoque,
       });
       onGuardado(g);
       setMensaje("Guardado.");
@@ -305,6 +354,29 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
             ))}
           </select>
         </div>
+        {tipo === "interno" && (
+          <div className="flex flex-col gap-1 sm:col-span-2">
+            <label htmlFor={id("enfoque")} className={etiqueta}>Enfoque</label>
+            <select id={id("enfoque")} value={enfoque} onChange={(e) => setEnfoque(e.target.value as typeof enfoque)} className={campo}>
+              <option value="general">General: tareas, parrilla, aprobaciones y reuniones (sin pauta)</option>
+              <option value="marketing">Marketing: solo marketing (proyectos [Growth], parrilla y pauta)</option>
+              <option value="software">Software: solo software (proyectos [Software])</option>
+              <option value="direccion">Dirección: todo, según quién pregunta</option>
+            </select>
+            <p className="text-[11px] text-muted">
+              {enfoque === "marketing" || enfoque === "software"
+                ? (() => {
+                    const lista = datos.proyectosPorEnfoque?.[enfoque] ?? [];
+                    return lista.length
+                      ? `Ve ${lista.length} proyecto${lista.length === 1 ? "" : "s"}: ${lista.slice(0, 6).join(", ")}${lista.length > 6 ? "…" : ""}. Si a uno le falta el prefijo [${enfoque === "marketing" ? "Growth" : "Software"}] en Kaneo, este grupo no lo ve.`
+                      : `Ningún proyecto de Kaneo empieza por [${enfoque === "marketing" ? "Growth" : "Software"}]: este grupo no verá tareas.`;
+                  })()
+                : enfoque === "direccion"
+                  ? "Responde con todo lo que puede ver quien pregunta, incluida la pauta. Úsalo solo en grupos de socios."
+                  : "Lo lee todo el grupo, así que aquí nunca muestra pauta ni dinero, pregunte quien pregunte."}
+            </p>
+          </div>
+        )}
         {tipo === "cliente" && (
           <>
             <div className="flex flex-col gap-1">
@@ -428,6 +500,7 @@ export default function WhatsAppPage() {
                 key={claveForm}
                 inicial={nueva}
                 personasKaneo={datos.personasKaneo}
+                clientes={datos.tenants}
                 onCreada={(p) => {
                   // Si ya estaba (se le sumó el LID), se reemplaza en vez de duplicarla.
                   setDatos((d) =>
@@ -451,6 +524,7 @@ export default function WhatsAppPage() {
                 key={p.id}
                 persona={p}
                 personasKaneo={datos.personasKaneo}
+                clientes={datos.tenants}
                 onCambio={(np) => actualizarPersona(p.id, np)}
                 onError={setError}
               />

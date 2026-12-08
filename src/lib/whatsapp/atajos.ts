@@ -46,7 +46,10 @@ function textoAyuda(q: Quien): string {
 - carga del equipo
 - ¿Qué tareas vencidas hay y de quién son?
 - ¿Qué se decidió en la última reunión con OneStar?${pauta}
-- Proponer una tarea: "crea una tarea para Salomé: piezas de Lumia para el viernes" (queda en Aprobaciones)`;
+- ¿Qué se publica esta semana? (parrilla)
+- ¿Qué hay pendiente en Aprobaciones?
+- Proponer una tarea: "crea una tarea para Salomé: piezas de Lumia para el viernes" (queda en Aprobaciones hasta que Manuel la apruebe)
+- Recordatorios: "recuérdame mañana a las 9 publicar el reel de Lumia" o "recuérdale a Salomé el viernes a las 3 entregar el guion"`;
 }
 
 function fechaCorta(iso: string): string {
@@ -87,7 +90,15 @@ async function textoCarga(tenantId: string): Promise<string> {
   return `Carga de los próximos ${f.windowDays} días:\n${lineas.join("\n")}\nSin asignar: ${sinAsignar}. Vencidas del equipo: ${f.team.overdue}.`;
 }
 
-export async function buscarAtajo(texto: string, q: Quien, tenantId: string): Promise<Atajo | null> {
+// conDatos false (grupos de marketing o software): "mis tareas" y "carga"
+// no se responden aquí sino con el asistente, que filtra por el enfoque.
+export async function buscarAtajo(
+  texto: string,
+  q: Quien,
+  tenantId: string,
+  opciones: { conDatos?: boolean } = {}
+): Promise<Atajo | null> {
+  const conDatos = opciones.conDatos ?? true;
   const n = normalizar(texto);
   // Solo emojis o stickers de texto: no hay nada que responder.
   if (!n) return { tipo: "ignorar" };
@@ -96,7 +107,7 @@ export async function buscarAtajo(texto: string, q: Quien, tenantId: string): Pr
     return { tipo: "texto", texto: `Hola, ${q.nombre.split(" ")[0]}. ¿Qué movemos hoy? Escribe "ayuda" si quieres ejemplos.` };
   }
   if (AYUDA.has(n)) return { tipo: "texto", texto: textoAyuda(q) };
-  if (MIS_TAREAS.has(n)) return { tipo: "texto", texto: await textoMisTareas(tenantId, q) };
-  if (CARGA.has(n)) return { tipo: "texto", texto: await textoCarga(tenantId) };
+  if (conDatos && MIS_TAREAS.has(n)) return { tipo: "texto", texto: await textoMisTareas(tenantId, q) };
+  if (conDatos && CARGA.has(n)) return { tipo: "texto", texto: await textoCarga(tenantId) };
   return null;
 }

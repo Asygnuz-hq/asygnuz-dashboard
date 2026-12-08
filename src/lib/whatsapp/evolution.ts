@@ -32,14 +32,17 @@ async function evolutionFetch<T>(ruta: string, init: { method: "GET" | "POST"; b
 }
 
 // WhatsApp corta mensajes muy largos; se manda en partes si hace falta.
-export async function enviarTexto(jid: string, texto: string): Promise<string | null> {
+// menciones: teléfonos a etiquetar. El texto debe traer "@<teléfono>" para
+// que WhatsApp muestre la etiqueta; Evolution arma el jid con el número.
+export async function enviarTexto(jid: string, texto: string, menciones: string[] = []): Promise<string | null> {
   const { instancia } = config();
   const partes = texto.match(/[\s\S]{1,3500}(?=\s|$)|[\s\S]{1,3500}/g) ?? [texto];
   let ultimoId: string | null = null;
   for (const parte of partes) {
+    const enEstaParte = menciones.filter((t) => parte.includes(`@${t}`));
     const r = await evolutionFetch<{ key?: { id?: string } }>(`/message/sendText/${instancia}`, {
       method: "POST",
-      body: { number: jid, text: parte.trim() },
+      body: { number: jid, text: parte.trim(), ...(enEstaParte.length ? { mentioned: enEstaParte } : {}) },
     });
     ultimoId = r.key?.id ?? ultimoId;
   }

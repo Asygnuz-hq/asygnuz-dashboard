@@ -4,6 +4,7 @@ import { bodyValido } from "@/lib/api/validarBody";
 import { tenantIdValido as uuidValido } from "@/lib/portal/tenantId";
 import { ASYGNUZ_TENANT_ID } from "@/lib/constantes";
 import { editarPersonaSchema } from "@/lib/whatsapp/schemas";
+import { AVISO_SQL_CLIENTE, clienteValido, faltaColumnaCliente } from "@/lib/whatsapp/personasApi";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -17,13 +18,26 @@ export async function PATCH(request: Request, { params }: Params) {
   const validado = await bodyValido(request, editarPersonaSchema);
   if (validado instanceof Response) return validado;
 
-  const { data, error } = await createAdminClient()
-    .from("wa_personas")
-    .update({ ...validado.data, actualizado_en: new Date().toISOString() })
-    .eq("id", id)
-    .eq("tenant_id", ASYGNUZ_TENANT_ID)
-    .select("id, telefono, lid, nombre, rol, kaneo_user_id, bloqueado, limite_diario")
-    .maybeSingle();
+  const cambios: Record<string, unknown> = { ...validado.data, actualizado_en: new Date().toISOString() };
+  // Si deja de ser cliente, deja de pertenecer a uno.
+  if (cambios.rol && cambios.rol !== "cliente") cambios.tenant_cliente_id = null;
+  if (!(await clienteValido(cambios.tenant_cliente_id as string | null | undefined))) {
+    return Response.json({ error: "Ese cliente no existe." }, { status: 404 });
+  }
+  const actualizar = (fila: Record<string, unknown>) =>
+    createAdminClient()
+      .from("wa_personas")
+      .update(fila)
+      .eq("id", id)
+      .eq("tenant_id", ASYGNUZ_TENANT_ID)
+      .select("*")
+      .maybeSingle();
+  let { data, error } = await actualizar(cambios);
+  if (error && faltaColumnaCliente(error.message)) {
+    if (cambios.tenant_cliente_id) return Response.json({ error: AVISO_SQL_CLIENTE }, { status: 409 });
+    delete cambios.tenant_cliente_id;
+    ({ data, error } = await actualizar(cambios));
+  }
   if (error) {
     if (error.code === "23505") return Response.json({ error: "Ese teléfono ya está en la lista." }, { status: 409 });
     return Response.json({ error: error.message }, { status: 500 });

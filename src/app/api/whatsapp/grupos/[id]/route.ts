@@ -41,26 +41,30 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
   }
 
-  // Un grupo interno nunca queda atado a los datos de un cliente.
+  // Un grupo interno nunca queda atado a los datos de un cliente, y el
+  // enfoque solo aplica a los internos.
   const fila: Record<string, unknown> =
     datos.tipo === "cliente"
-      ? { ...datos }
+      ? { ...datos, enfoque: null }
       : { ...datos, cliente_nombre: null, meta_conexion_id: null, tenant_cliente_id: null, kaneo_project_id: null };
 
   const actualizar = (cambios: Record<string, unknown>) =>
     admin.from("wa_grupos").update(cambios).eq("id", id).eq("tenant_id", ASYGNUZ_TENANT_ID).select("*").maybeSingle();
 
   let { data, error } = await actualizar(fila);
-  // Sin schema-whatsapp-grupo-proyecto.sql la columna no existe: se guarda lo
-  // demás y solo se avisa si de verdad eligieron un proyecto.
-  if (error && /kaneo_project_id/.test(error.message)) {
-    if (datos.kaneo_project_id) {
-      return Response.json(
-        { error: "Para elegir el proyecto falta correr supabase/schema-whatsapp-grupo-proyecto.sql en Supabase." },
-        { status: 409 }
-      );
+  // Si falta correr el SQL de una columna, se guarda lo demás y solo se avisa
+  // si de verdad eligieron algo que la necesita.
+  const columnasNuevas = [
+    { col: "kaneo_project_id", usada: Boolean(datos.kaneo_project_id), sql: "schema-whatsapp-grupo-proyecto.sql", que: "elegir el proyecto" },
+    { col: "enfoque", usada: datos.tipo === "interno" && datos.enfoque !== "general", sql: "schema-whatsapp-enfoque-recordatorios.sql", que: "elegir el enfoque" },
+  ];
+  for (let i = 0; i < columnasNuevas.length && error; i++) {
+    const falta = columnasNuevas.find((c) => error!.message.includes(c.col) && c.col in fila);
+    if (!falta) break;
+    if (falta.usada) {
+      return Response.json({ error: `Para ${falta.que} falta correr supabase/${falta.sql} en Supabase.` }, { status: 409 });
     }
-    delete fila.kaneo_project_id;
+    delete fila[falta.col];
     ({ data, error } = await actualizar(fila));
   }
   if (error) return Response.json({ error: error.message }, { status: 500 });

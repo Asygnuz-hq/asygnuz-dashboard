@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { proyectoEnEnfoque } from "@/lib/asistente/enfoque";
 import { requireAsygnuzAdmin } from "@/lib/portal/adminAuth";
 import { ASYGNUZ_TENANT_ID } from "@/lib/constantes";
 import { contextoKaneo } from "@/lib/propuestas/procesar";
@@ -18,7 +19,8 @@ export async function GET() {
   const [personas, grupos, recientes, conexiones, tenants] = await Promise.all([
     admin
       .from("wa_personas")
-      .select("id, telefono, lid, nombre, rol, kaneo_user_id, bloqueado, limite_diario")
+      // "*": tenant_cliente_id no existe hasta correr su SQL.
+      .select("*")
       .eq("tenant_id", TENANT)
       .order("nombre"),
     admin
@@ -81,5 +83,10 @@ export async function GET() {
     personasKaneo,
     proyectosKaneo,
     proyectosPorPortal,
+    // Qué proyectos ve un grupo de marketing y uno de software (por prefijo).
+    proyectosPorEnfoque: {
+      marketing: proyectosKaneo.filter((p) => proyectoEnEnfoque(p.nombre, "marketing")).map((p) => p.nombre),
+      software: proyectosKaneo.filter((p) => proyectoEnEnfoque(p.nombre, "software")).map((p) => p.nombre),
+    },
   });
 }

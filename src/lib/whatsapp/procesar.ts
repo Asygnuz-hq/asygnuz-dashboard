@@ -1,15 +1,18 @@
-import crypto from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ASYGNUZ_TENANT_ID } from "@/lib/constantes";
 import type { MetaConexion } from "@/lib/meta/client";
 import { tenantIdValido as uuidValido } from "@/lib/portal/tenantId";
 import { responderAsistente, type MensajeChat } from "@/lib/asistente/asistente";
 import type { Alcance, ContextoAsistente } from "@/lib/asistente/herramientas";
-import { enviarTexto, nombreDeGrupo, reaccionar, telefonoPorLid } from "./evolution";
+import { nombreDeGrupo, reaccionar, telefonoPorLid } from "./evolution";
+import { enviarYGuardar } from "./enviar";
+
+export { enviarYGuardar };
 import { idDeJid, leerMensaje, mencionaAlBot, type MensajeEntrante } from "./evento";
 import { detectarPedido } from "./pedidos";
 import { buscarAtajo } from "./atajos";
 import { proyectosDelPortal } from "@/lib/asistente/kaneoDirecto";
+import { enfoqueDeGrupo, enfoqueVeCarga } from "@/lib/asistente/enfoque";
 
 // El asistente de WhatsApp es de la operación interna de ASYGNUZ.
 const TENANT = ASYGNUZ_TENANT_ID;
@@ -23,6 +26,8 @@ export type Persona = {
   kaneo_user_id: string | null;
   bloqueado: boolean;
   limite_diario: number;
+  // Solo rol cliente. No existe hasta correr schema-whatsapp-persona-cliente.sql.
+  tenant_cliente_id?: string | null;
 };
 
 export type Grupo = {
@@ -36,11 +41,15 @@ export type Grupo = {
   tenant_cliente_id: string | null;
   // No existe hasta correr schema-whatsapp-grupo-proyecto.sql.
   kaneo_project_id?: string | null;
+  // general | marketing | software | direccion. No existe hasta correr
+  // schema-whatsapp-enfoque-recordatorios.sql (sin ella: general).
+  enfoque?: string | null;
 };
 
 // "*" y no una lista: kaneo_project_id no existe hasta correr su SQL.
 const COLUMNAS_GRUPO = "*";
-const COLUMNAS_PERSONA = "id, telefono, lid, nombre, rol, kaneo_user_id, bloqueado, limite_diario";
+// "*": tenant_cliente_id no existe hasta correr su SQL.
+const COLUMNAS_PERSONA = "*";
 
 // Sin sesión no hay RLS: se leen solo las conexiones del tenant de ASYGNUZ.
 export const metaDeAsygnuz: ContextoAsistente["meta"] = {
@@ -139,31 +148,6 @@ async function respuestasDeHoy(telefono: string): Promise<number> {
   return count ?? 0;
 }
 
-export async function enviarYGuardar(
-  jid: string,
-  texto: string,
-  opciones: { grupoId?: string | null; respuestaA?: string | null } = {}
-): Promise<void> {
-  const id = await enviarTexto(jid, texto);
-  // Evolution también avisa del mensaje enviado (fromMe): se guarda con el
-  // mismo wa_id y aquí se completa a quién le respondió.
-  await createAdminClient()
-    .from("wa_mensajes")
-    .upsert(
-      {
-        tenant_id: TENANT,
-        wa_id: id ?? `bot-${crypto.randomUUID()}`,
-        chat_jid: jid,
-        grupo_id: opciones.grupoId ?? null,
-        del_bot: true,
-        respuesta_a: opciones.respuestaA ?? null,
-        tipo: "texto",
-        texto,
-        enviado_en: new Date().toISOString(),
-      },
-      { onConflict: "tenant_id,wa_id" }
-    );
-}
 
 async function historialChat(jid: string): Promise<MensajeChat[]> {
   const { data } = await createAdminClient()
@@ -199,9 +183,30 @@ async function proyectosDelGrupo(grupo: Grupo): Promise<string[]> {
   return proyectosDelPortal(grupo.tenant_cliente_id).catch(() => []);
 }
 
-function contexto(alcance: Alcance): ContextoAsistente {
-  return { tenantId: TENANT, alcance, origenPropuesta: "whatsapp", meta: metaDeAsygnuz };
+// Todo lo de un cliente para hablar con él por chat directo: su nombre, sus
+// cuentas de Meta y sus proyectos de Kaneo, según su portal.
+async function alcanceDeCliente(tenantClienteId: string): Promise<Alcance | null> {
+  const admin = createAdminClient();
+  const [{ data: tenant }, { data: metas }, kaneoProyectoIds] = await Promise.all([
+    admin.from("tenants").select("nombre").eq("id", tenantClienteId).maybeSingle(),
+    admin.from("portal_meta_conexiones").select("conexion_id").eq("tenant_id", tenantClienteId),
+    proyectosDelPortal(tenantClienteId).catch(() => []),
+  ]);
+  if (!tenant) return null;
+  return {
+    tipo: "cliente",
+    clienteNombre: tenant.nombre as string,
+    metaConexionIds: (metas ?? []).map((m) => m.conexion_id as string),
+    tenantClienteId,
+    kaneoProyectoIds,
+  };
 }
+
+function contexto(alcance: Alcance, whatsapp?: ContextoAsistente["whatsapp"]): ContextoAsistente {
+  return { tenantId: TENANT, alcance, origenPropuesta: "whatsapp", meta: metaDeAsygnuz, whatsapp };
+}
+
+const quienEnWa = (p: Persona) => ({ id: p.id, nombre: p.nombre, telefono: p.telefono, rol: p.rol });
 
 // LID → teléfono ya averiguado (también los que WhatsApp no muestra, para no
 // preguntarle a Evolution en cada mensaje de un grupo grande).
@@ -264,12 +269,18 @@ async function cupoDelGrupo(grupoId: string): Promise<boolean> {
 
 // Respuestas sin IA (saludos, gracias, ayuda, mis tareas, carga). No cuentan
 // para el límite diario porque no gastan API. true si ya se respondió.
-async function responderConAtajo(m: MensajeEntrante, persona: Persona, grupoId: string | null): Promise<boolean> {
+async function responderConAtajo(
+  m: MensajeEntrante,
+  persona: Persona,
+  grupoId: string | null,
+  conDatos = true
+): Promise<boolean> {
   if (!m.texto || persona.rol === "cliente") return false;
   const atajo = await buscarAtajo(
     m.texto,
     { nombre: persona.nombre, rol: persona.rol, kaneoUserId: persona.kaneo_user_id },
-    TENANT
+    TENANT,
+    { conDatos }
   ).catch((err) => {
     console.error("[whatsapp] atajo", err);
     return null;
@@ -311,14 +322,31 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
   const persona = encontrada && !encontrada.bloqueado ? encontrada : null;
   if (encontrada) await aprenderLid(encontrada, m).catch((err) => console.error("[whatsapp] lid", err));
 
-  // ---------- Chat 1 a 1: solo admin, PM y equipo ----------
+  // ---------- Chat 1 a 1 ----------
   if (!grupo) {
-    if (!persona || persona.rol === "cliente" || !m.texto) return;
+    if (!persona || !m.texto) return;
+    // Un cliente asociado a su cliente: responde solo con los datos de esa marca.
+    if (persona.rol === "cliente") {
+      if (!persona.tenant_cliente_id) return;
+      if (!(await controlarLimite(persona, m.chatJid, null))) return;
+      const alcanceCliente = await alcanceDeCliente(persona.tenant_cliente_id);
+      if (!alcanceCliente) return;
+      const { texto } = await responderAsistente(
+        await historialChat(m.chatJid),
+        contexto(alcanceCliente, { chatJid: m.chatJid, grupoId: null, persona: quienEnWa(persona) }),
+        { canal: "whatsapp", quienPregunta: persona.nombre }
+      );
+      await enviarYGuardar(m.chatJid, texto, { respuestaA: persona.telefono });
+      return;
+    }
     if (await responderConAtajo(m, persona, null)) return;
     if (!(await controlarLimite(persona, m.chatJid, null))) return;
     const { texto } = await responderAsistente(
       await historialChat(m.chatJid),
-      contexto({ tipo: "interno", rol: persona.rol, kaneoUserId: persona.kaneo_user_id }),
+      contexto(
+        { tipo: "interno", rol: persona.rol, kaneoUserId: persona.kaneo_user_id },
+        { chatJid: m.chatJid, grupoId: null, persona: quienEnWa(persona) }
+      ),
       { canal: "whatsapp", quienPregunta: persona.nombre }
     );
     await enviarYGuardar(m.chatJid, texto, { respuestaA: persona.telefono });
@@ -359,7 +387,10 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
       return;
     }
     if (persona.rol === "cliente") return;
-    if (await responderConAtajo(m, persona, grupo.id)) return;
+    // En marketing o software, "mis tareas" y "carga" van por el asistente,
+    // que filtra por el enfoque del grupo.
+    const conDatos = enfoqueVeCarga(enfoqueDeGrupo(grupo.enfoque));
+    if (await responderConAtajo(m, persona, grupo.id, conDatos)) return;
     if (!(await controlarLimite(persona, m.chatJid, grupo.id))) return;
   } else if (persona && persona.rol !== "cliente") {
     // Alguien del equipo en el grupo del cliente: su propio límite.
@@ -382,10 +413,16 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
           tenantClienteId: grupo.tenant_cliente_id,
           kaneoProyectoIds: await proyectosDelGrupo(grupo),
         }
-      : { tipo: "interno", rol: persona!.rol as "admin" | "pm" | "equipo", kaneoUserId: persona!.kaneo_user_id };
+      : {
+          tipo: "interno",
+          rol: persona!.rol as "admin" | "pm" | "equipo",
+          kaneoUserId: persona!.kaneo_user_id,
+          enfoque: enfoqueDeGrupo(grupo.enfoque),
+        };
 
   const pregunta = `Conversación reciente del grupo, para contexto:\n${await conversacionReciente(grupo.id, m.waId)}\n\nMensaje de ${quienLlama} que te llama:\n${m.texto}`;
-  const { texto } = await responderAsistente([{ rol: "usuario", texto: pregunta }], contexto(alcance), {
+  const enWa = { chatJid: m.chatJid, grupoId: grupo.id, persona: persona ? quienEnWa(persona) : null };
+  const { texto } = await responderAsistente([{ rol: "usuario", texto: pregunta }], contexto(alcance, enWa), {
     canal: "whatsapp",
     quienPregunta: quienLlama,
   });

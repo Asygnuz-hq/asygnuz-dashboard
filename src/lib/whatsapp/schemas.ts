@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ENFOQUES_GRUPO } from "@/lib/asistente/enfoque";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,6 +21,8 @@ export const crearPersonaSchema = z.object({
   lid: z.preprocess(vacioANull, z.string().regex(/^\d{5,30}$/, "solo dígitos").nullable()).default(null),
   kaneo_user_id: z.preprocess(vacioANull, z.string().max(64).nullable()).default(null),
   limite_diario: z.coerce.number().int().min(0).max(500).default(30),
+  // Solo rol cliente: el tenant del cliente al que pertenece.
+  tenant_cliente_id: uuidONull.default(null),
 });
 
 export const editarPersonaSchema = crearPersonaSchema
@@ -35,6 +38,7 @@ export const editarGrupoSchema = z
     meta_conexion_id: uuidONull.default(null),
     tenant_cliente_id: uuidONull.default(null),
     kaneo_project_id: z.preprocess(vacioANull, z.string().trim().max(64).nullable()).default(null),
+    enfoque: z.enum(ENFOQUES_GRUPO).default("general"),
   })
   // Publicar por su cuenta solo en grupos internos: con clientes, el bot
   // habla únicamente cuando lo llaman.
