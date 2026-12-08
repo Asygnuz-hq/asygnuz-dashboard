@@ -39,6 +39,9 @@ export const editarGrupoSchema = z
     tenant_cliente_id: uuidONull.default(null),
     kaneo_project_id: z.preprocess(vacioANull, z.string().trim().max(64).nullable()).default(null),
     enfoque: z.enum(ENFOQUES_GRUPO).default("general"),
+    // Grupo de cliente: quién del equipo lo atiende y dónde avisar.
+    encargado_id: uuidONull.default(null),
+    grupo_aviso_id: uuidONull.default(null),
   })
   // Publicar por su cuenta solo en grupos internos: con clientes, el bot
   // habla únicamente cuando lo llaman.

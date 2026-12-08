@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { enviarYGuardar } from "@/lib/whatsapp/procesar";
+import { gruposInternosConEnfoque } from "@/lib/whatsapp/seguimiento";
 import {
   fetchCampanasActivas,
   fetchEstadoCuentaAnuncios,
@@ -106,9 +107,14 @@ export async function ejecutarVigia(): Promise<{ revisadas: number; alertas: num
       `Vigía de campañas: ${nuevas.length} ${nuevas.length === 1 ? "alerta nueva" : "alertas nuevas"}\n\n` +
       nuevas.map((a) => `- ${a.mensaje}`).join("\n") +
       `\n\n${urlApp("/marketing/informe")}`;
-    for (const telefono of await telefonosConRol(["admin"])) {
+    // Si hay grupo de marketing, las alertas van ahí; si no, a los admins.
+    const grupos = await gruposInternosConEnfoque("marketing");
+    const destinos = grupos.length
+      ? grupos.map((g) => ({ jid: g.jid, grupoId: g.id }))
+      : (await telefonosConRol(["admin"])).map((t) => ({ jid: `${t}@s.whatsapp.net`, grupoId: null }));
+    for (const d of destinos) {
       try {
-        await enviarYGuardar(`${telefono}@s.whatsapp.net`, texto);
+        await enviarYGuardar(d.jid, texto, { grupoId: d.grupoId });
         enviados++;
       } catch (err) {
         console.error("[vigía pauta] WhatsApp", err);

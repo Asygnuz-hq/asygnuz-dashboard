@@ -39,6 +39,12 @@ const MIS_TAREAS = new Set([
 ]);
 const CARGA = new Set(["carga", "carga del equipo", "como esta la carga", "como esta la carga del equipo", "como va el equipo"]);
 
+// "Gracias", "ok", un saludo o solo emojis: no es algo que haya que responder.
+export function esSoloCortesia(texto: string | null): boolean {
+  const n = normalizar(texto ?? "");
+  return !n || CONFIRMACIONES.has(n) || SALUDOS.has(n);
+}
+
 function textoAyuda(q: Quien): string {
   const pauta = q.rol === "equipo" ? "" : "\n- ¿Cómo va la pauta de Lumia este mes?";
   return `Puedo ayudarte con:

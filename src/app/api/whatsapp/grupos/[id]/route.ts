@@ -41,12 +41,41 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
   }
 
+  if (datos.tipo === "cliente" && datos.encargado_id) {
+    const { data } = await admin
+      .from("wa_personas")
+      .select("id")
+      .eq("id", datos.encargado_id)
+      .eq("tenant_id", ASYGNUZ_TENANT_ID)
+      .neq("rol", "cliente")
+      .maybeSingle();
+    if (!data) return Response.json({ error: "El encargado tiene que ser alguien del equipo en la lista." }, { status: 404 });
+  }
+  if (datos.tipo === "cliente" && datos.grupo_aviso_id) {
+    const { data } = await admin
+      .from("wa_grupos")
+      .select("id")
+      .eq("id", datos.grupo_aviso_id)
+      .eq("tenant_id", ASYGNUZ_TENANT_ID)
+      .eq("tipo", "interno")
+      .maybeSingle();
+    if (!data) return Response.json({ error: "Los avisos van a un grupo interno del equipo." }, { status: 404 });
+  }
+
   // Un grupo interno nunca queda atado a los datos de un cliente, y el
   // enfoque solo aplica a los internos.
   const fila: Record<string, unknown> =
     datos.tipo === "cliente"
       ? { ...datos, enfoque: null }
-      : { ...datos, cliente_nombre: null, meta_conexion_id: null, tenant_cliente_id: null, kaneo_project_id: null };
+      : {
+          ...datos,
+          cliente_nombre: null,
+          meta_conexion_id: null,
+          tenant_cliente_id: null,
+          kaneo_project_id: null,
+          encargado_id: null,
+          grupo_aviso_id: null,
+        };
 
   const actualizar = (cambios: Record<string, unknown>) =>
     admin.from("wa_grupos").update(cambios).eq("id", id).eq("tenant_id", ASYGNUZ_TENANT_ID).select("*").maybeSingle();
@@ -57,6 +86,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const columnasNuevas = [
     { col: "kaneo_project_id", usada: Boolean(datos.kaneo_project_id), sql: "schema-whatsapp-grupo-proyecto.sql", que: "elegir el proyecto" },
     { col: "enfoque", usada: datos.tipo === "interno" && datos.enfoque !== "general", sql: "schema-whatsapp-enfoque-recordatorios.sql", que: "elegir el enfoque" },
+    { col: "encargado_id", usada: Boolean(fila.encargado_id), sql: "schema-whatsapp-seguimiento-clientes.sql", que: "elegir el encargado" },
+    { col: "grupo_aviso_id", usada: Boolean(fila.grupo_aviso_id), sql: "schema-whatsapp-seguimiento-clientes.sql", que: "elegir dónde avisar" },
   ];
   for (let i = 0; i < columnasNuevas.length && error; i++) {
     const falta = columnasNuevas.find((c) => error!.message.includes(c.col) && c.col in fila);

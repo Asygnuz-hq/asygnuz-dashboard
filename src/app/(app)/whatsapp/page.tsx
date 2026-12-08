@@ -27,6 +27,8 @@ type Grupo = {
   tenant_cliente_id: string | null;
   kaneo_project_id?: string | null;
   enfoque?: "general" | "marketing" | "software" | "direccion" | null;
+  encargado_id?: string | null;
+  grupo_aviso_id?: string | null;
 };
 type Desconocido = { id: string; esTelefono: boolean; nombre: string | null; mensajes: number };
 type Opcion = { id: string; nombre: string };
@@ -302,6 +304,8 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
   const [portal, setPortal] = useState(grupo.tenant_cliente_id ?? "");
   const [proyecto, setProyecto] = useState(grupo.kaneo_project_id ?? "");
   const [enfoque, setEnfoque] = useState<NonNullable<Grupo["enfoque"]>>(grupo.enfoque ?? "general");
+  const [encargado, setEncargado] = useState(grupo.encargado_id ?? "");
+  const [aviso, setAviso] = useState(grupo.grupo_aviso_id ?? "");
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState<string | null>(null);
 
@@ -317,6 +321,8 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
         tenant_cliente_id: portal || null,
         kaneo_project_id: proyecto || null,
         enfoque,
+        encargado_id: encargado || null,
+        grupo_aviso_id: aviso || null,
       });
       onGuardado(g);
       setMensaje("Guardado.");
@@ -419,6 +425,31 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
                   : "Sin proyecto, el bot no puede contarle el avance y sus pedidos llegan a Aprobaciones sin proyecto."}
               </p>
             </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor={id("encargado")} className={etiqueta}>Encargado del equipo</label>
+              <select id={id("encargado")} value={encargado} onChange={(e) => setEncargado(e.target.value)} className={campo}>
+                <option value="">Sin encargado (avisa a los admins)</option>
+                {datos.personas
+                  .filter((p) => p.rol !== "cliente" && !p.bloqueado)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>{p.nombre}</option>
+                  ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor={id("aviso")} className={etiqueta}>Avisar en</label>
+              <select id={id("aviso")} value={aviso} onChange={(e) => setAviso(e.target.value)} className={campo}>
+                <option value="">Por privado al encargado</option>
+                {datos.grupos
+                  .filter((g) => g.tipo === "interno" && g.id !== grupo.id)
+                  .map((g) => (
+                    <option key={g.id} value={g.id}>{g.nombre ?? "Grupo sin nombre"}</option>
+                  ))}
+              </select>
+            </div>
+            <p className="text-[11px] text-muted sm:col-span-2">
+              Si el cliente escribe y nadie del equipo le responde en 2 horas hábiles (lunes a viernes, 8 a. m. a 6 p. m.), el bot avisa aquí etiquetando al encargado. Los viernes a las 4 p. m. el encargado recibe por privado el borrador del informe de la semana para reenviarlo.
+            </p>
           </>
         )}
       </div>
