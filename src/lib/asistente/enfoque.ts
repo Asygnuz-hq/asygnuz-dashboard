@@ -27,6 +27,28 @@ export function proyectoEnEnfoque(nombreProyecto: string, enfoque: Enfoque): boo
   return true;
 }
 
+// Proyectos elegidos a mano para un grupo interno en /whatsapp (ej. solo
+// [Software] Financieramente). Si hay, mandan sobre el prefijo del enfoque:
+// el grupo solo ve esos, y no ve la carga de todo el equipo.
+export type ProyectoFoco = { id: string; nombre: string };
+
+export function proyectosDeGrupo(valor: unknown): ProyectoFoco[] | null {
+  if (!Array.isArray(valor)) return null;
+  const lista = valor.filter(
+    (p): p is ProyectoFoco => typeof p?.id === "string" && p.id !== "" && typeof p?.nombre === "string"
+  );
+  return lista.length ? lista : null;
+}
+
+export function proyectoVisible(
+  p: { id: string; nombre: string },
+  enfoque: Enfoque,
+  foco: ProyectoFoco[] | null | undefined
+): boolean {
+  if (foco?.length) return foco.some((f) => f.id === p.id);
+  return proyectoEnEnfoque(p.nombre, enfoque);
+}
+
 export const enfoqueLimitaProyectos = (e: Enfoque) => e === "marketing" || e === "software";
 export const enfoqueVeParrilla = (e: Enfoque) => e !== "software";
 export const enfoqueVeCarga = (e: Enfoque) => e === "todo" || e === "general";

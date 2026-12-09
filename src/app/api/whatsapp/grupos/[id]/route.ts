@@ -5,6 +5,7 @@ import { tenantIdValido as uuidValido } from "@/lib/portal/tenantId";
 import { ASYGNUZ_TENANT_ID } from "@/lib/constantes";
 import { editarGrupoSchema } from "@/lib/whatsapp/schemas";
 import { contextoKaneo } from "@/lib/propuestas/procesar";
+import { enfoqueDeGrupo, proyectoEnEnfoque } from "@/lib/asistente/enfoque";
 
 // PATCH /api/whatsapp/grupos/[id]
 // Tipo, modo y a qué datos tiene acceso el bot en el grupo de un cliente.
@@ -41,6 +42,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
   }
 
+  // Proyectos de un grupo interno: tienen que existir y ser del enfoque. El
+  // nombre se toma de Kaneo, no del navegador.
+  let kaneoProyectos: { id: string; nombre: string }[] | null = null;
+  const idsElegidos = [...new Set(datos.kaneo_proyectos)];
+  if (datos.tipo === "interno" && idsElegidos.length) {
+    const { proyectos } = await contextoKaneo(ASYGNUZ_TENANT_ID);
+    const elegidos = proyectos.filter((p) => idsElegidos.includes(p.id));
+    if (elegidos.length !== idsElegidos.length) {
+      return Response.json({ error: "Uno de los proyectos no existe en Kaneo o está archivado." }, { status: 404 });
+    }
+    const enfoque = enfoqueDeGrupo(datos.enfoque);
+    const fuera = elegidos.find((p) => !proyectoEnEnfoque(p.nombre, enfoque));
+    if (fuera) {
+      return Response.json({ error: `${fuera.nombre} no es del enfoque de este grupo.` }, { status: 400 });
+    }
+    kaneoProyectos = elegidos;
+  }
+
   if (datos.tipo === "cliente" && datos.encargado_id) {
     const { data } = await admin
       .from("wa_personas")
@@ -66,9 +85,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   // enfoque solo aplica a los internos.
   const fila: Record<string, unknown> =
     datos.tipo === "cliente"
-      ? { ...datos, enfoque: null }
+      ? { ...datos, enfoque: null, kaneo_proyectos: null }
       : {
           ...datos,
+          kaneo_proyectos: kaneoProyectos,
           cliente_nombre: null,
           meta_conexion_id: null,
           tenant_cliente_id: null,
@@ -86,6 +106,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const columnasNuevas = [
     { col: "kaneo_project_id", usada: Boolean(datos.kaneo_project_id), sql: "schema-whatsapp-grupo-proyecto.sql", que: "elegir el proyecto" },
     { col: "enfoque", usada: datos.tipo === "interno" && datos.enfoque !== "general", sql: "schema-whatsapp-enfoque-recordatorios.sql", que: "elegir el enfoque" },
+    { col: "kaneo_proyectos", usada: Boolean(kaneoProyectos), sql: "schema-whatsapp-grupo-proyectos-interno.sql", que: "elegir los proyectos del grupo" },
     { col: "encargado_id", usada: Boolean(fila.encargado_id), sql: "schema-whatsapp-seguimiento-clientes.sql", que: "elegir el encargado" },
     { col: "grupo_aviso_id", usada: Boolean(fila.grupo_aviso_id), sql: "schema-whatsapp-seguimiento-clientes.sql", que: "elegir dónde avisar" },
   ];

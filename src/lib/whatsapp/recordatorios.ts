@@ -2,7 +2,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ASYGNUZ_TENANT_ID } from "@/lib/constantes";
 import { fetchProjects, fetchProjectTasks } from "@/lib/kaneo/client";
 import { getKaneoConfigForTenant } from "@/lib/kaneo/tenant-config";
-import { enfoqueDeGrupo, enfoqueLimitaProyectos, enfoqueVeParrilla, proyectoEnEnfoque } from "@/lib/asistente/enfoque";
+import {
+  enfoqueDeGrupo,
+  enfoqueLimitaProyectos,
+  enfoqueVeParrilla,
+  proyectosDeGrupo,
+  proyectoVisible,
+} from "@/lib/asistente/enfoque";
+import { clientesDeProyectos } from "@/lib/asistente/kaneoDirecto";
 import { enviarYGuardar } from "./enviar";
 import { normalizar } from "./atajos";
 
@@ -279,7 +286,7 @@ export async function enviarRecordatoriosPendientes(): Promise<{ enviados: numbe
 
 // ---------- Agenda de la mañana (grupos internos en modo Activo) ----------
 
-type TareaAgenda = { proyecto: string; numero: number; titulo: string; fecha: string; responsableId: string | null; responsable: string | null };
+type TareaAgenda = { proyectoId: string; proyecto: string; numero: number; titulo: string; fecha: string; responsableId: string | null; responsable: string | null };
 
 function isoBogota(desplazamientoDias = 0): string {
   return new Date(Date.now() - 5 * 3600_000 + desplazamientoDias * DIA).toISOString().slice(0, 10);
@@ -314,6 +321,7 @@ export async function agendaDeLaManana(): Promise<{ grupos: number }> {
         (await fetchProjectTasks(config, p.id).catch(() => []))
           .filter((t) => t.status !== "done" && t.dueDate && t.dueDate.slice(0, 10) <= hoy)
           .map((t) => ({
+            proyectoId: p.id,
             proyecto: p.name,
             numero: t.number,
             titulo: t.title,
@@ -328,7 +336,7 @@ export async function agendaDeLaManana(): Promise<{ grupos: number }> {
   const [{ data: piezas }, { data: propuestas }, lista] = await Promise.all([
     admin
       .from("portal_contenido")
-      .select("titulo, estado, fecha_publicacion, tenants(nombre)")
+      .select("tenant_id, titulo, estado, fecha_publicacion, tenants(nombre)")
       .in("fecha_publicacion", [hoy, manana])
       .neq("estado", "publicado")
       .order("fecha_publicacion"),
@@ -342,6 +350,9 @@ export async function agendaDeLaManana(): Promise<{ grupos: number }> {
   let enviados = 0;
   for (const g of grupos) {
     const enfoque = enfoqueDeGrupo(g.enfoque as string | null);
+    // Con proyectos elegidos: solo sus tareas y la parrilla de su cliente.
+    const foco = proyectosDeGrupo(g.kaneo_proyectos);
+    const clientesFoco = foco ? (await clientesDeProyectos(foco.map((p) => p.id))).tenantIds : null;
     const menciones = new Set<string>();
     const quien = (t: TareaAgenda) => {
       const tel = t.responsableId ? telefonoDe.get(t.responsableId) : undefined;
@@ -353,15 +364,16 @@ export async function agendaDeLaManana(): Promise<{ grupos: number }> {
     };
     const linea = (t: TareaAgenda) => `- ${quien(t)} ${sinPrefijo(t.proyecto)} #${t.numero}: ${t.titulo}`;
 
-    const suyas = tareas.filter((t) => proyectoEnEnfoque(t.proyecto, enfoque));
+    const suyas = tareas.filter((t) => proyectoVisible({ id: t.proyectoId, nombre: t.proyecto }, enfoque, foco));
     const vencenHoy = suyas.filter((t) => t.fecha === hoy);
     const vencidas = suyas.filter((t) => t.fecha < hoy).sort((a, b) => a.fecha.localeCompare(b.fecha));
     const partes: string[] = [];
 
     if (enfoqueVeParrilla(enfoque)) {
       const nombreCliente = (p: { tenants?: unknown }) => (p.tenants as { nombre?: string } | null)?.nombre ?? "Cliente";
-      const deHoy = (piezas ?? []).filter((p) => p.fecha_publicacion === hoy);
-      const deManana = (piezas ?? []).filter((p) => p.fecha_publicacion === manana);
+      const visibles = (piezas ?? []).filter((p) => !clientesFoco || clientesFoco.includes(p.tenant_id as string));
+      const deHoy = visibles.filter((p) => p.fecha_publicacion === hoy);
+      const deManana = visibles.filter((p) => p.fecha_publicacion === manana);
       if (deHoy.length) {
         partes.push(`Se publica hoy y aún no está publicada:\n${deHoy.slice(0, 10).map((p) => `- ${nombreCliente(p)}: ${p.titulo} (${ESTADO_PIEZA[p.estado as string] ?? p.estado})`).join("\n")}`);
       }
@@ -377,8 +389,13 @@ export async function agendaDeLaManana(): Promise<{ grupos: number }> {
       partes.push(`Vencidas (${vencidas.length}): ciérrenlas o reprográmenlas hoy.\n${lineas.join("\n")}${vencidas.length > 8 ? `\n...y ${vencidas.length - 8} más.` : ""}`);
     }
     const pendientes = (propuestas ?? []).filter((p) =>
-      enfoqueLimitaProyectos(enfoque)
-        ? Boolean(p.kaneo_project_id) && proyectoEnEnfoque(nombreProyecto.get(p.kaneo_project_id as string) ?? "", enfoque)
+      foco || enfoqueLimitaProyectos(enfoque)
+        ? Boolean(p.kaneo_project_id) &&
+          proyectoVisible(
+            { id: p.kaneo_project_id as string, nombre: nombreProyecto.get(p.kaneo_project_id as string) ?? "" },
+            enfoque,
+            foco
+          )
         : true
     ).length;
     if (pendientes) partes.push(`En Aprobaciones esperando a Manuel: ${pendientes}.`);

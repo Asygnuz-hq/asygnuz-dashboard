@@ -27,6 +27,8 @@ type Grupo = {
   tenant_cliente_id: string | null;
   kaneo_project_id?: string | null;
   enfoque?: "general" | "marketing" | "software" | "direccion" | null;
+  // Grupo interno: proyectos elegidos. Sin valor, todos los del enfoque.
+  kaneo_proyectos?: Opcion[] | null;
   encargado_id?: string | null;
   grupo_aviso_id?: string | null;
 };
@@ -304,12 +306,23 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
   const [portal, setPortal] = useState(grupo.tenant_cliente_id ?? "");
   const [proyecto, setProyecto] = useState(grupo.kaneo_project_id ?? "");
   const [enfoque, setEnfoque] = useState<NonNullable<Grupo["enfoque"]>>(grupo.enfoque ?? "general");
+  const [soloAlgunos, setSoloAlgunos] = useState(Boolean(grupo.kaneo_proyectos?.length));
+  const [elegidos, setElegidos] = useState<string[]>((grupo.kaneo_proyectos ?? []).map((p) => p.id));
   const [encargado, setEncargado] = useState(grupo.encargado_id ?? "");
   const [aviso, setAviso] = useState(grupo.grupo_aviso_id ?? "");
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState<string | null>(null);
 
+  // En marketing o software solo se pueden elegir proyectos de ese frente.
+  const delEnfoque = enfoque === "marketing" || enfoque === "software" ? datos.proyectosPorEnfoque?.[enfoque] ?? [] : null;
+  const opcionesProyecto = (datos.proyectosKaneo ?? []).filter((p) => !delEnfoque || delEnfoque.includes(p.nombre));
+  const proyectosFoco = soloAlgunos ? opcionesProyecto.filter((p) => elegidos.includes(p.id)) : [];
+
   async function guardar() {
+    if (tipo === "interno" && soloAlgunos && proyectosFoco.length === 0) {
+      setMensaje("Elige al menos un proyecto, o desmarca «Solo algunos proyectos».");
+      return;
+    }
     setGuardando(true);
     setMensaje(null);
     try {
@@ -321,6 +334,7 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
         tenant_cliente_id: portal || null,
         kaneo_project_id: proyecto || null,
         enfoque,
+        kaneo_proyectos: tipo === "interno" ? proyectosFoco.map((p) => p.id) : [],
         encargado_id: encargado || null,
         grupo_aviso_id: aviso || null,
       });
@@ -370,7 +384,9 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
               <option value="direccion">Dirección: todo, según quién pregunta</option>
             </select>
             <p className="text-[11px] text-muted">
-              {enfoque === "marketing" || enfoque === "software"
+              {soloAlgunos && (enfoque === "marketing" || enfoque === "software")
+                ? null
+                : enfoque === "marketing" || enfoque === "software"
                 ? (() => {
                     const lista = datos.proyectosPorEnfoque?.[enfoque] ?? [];
                     return lista.length
@@ -382,6 +398,53 @@ function TarjetaGrupo({ grupo, datos, onGuardado }: { grupo: Grupo; datos: Datos
                   : "Lo lee todo el grupo, así que aquí nunca muestra pauta ni dinero, pregunte quien pregunte."}
             </p>
           </div>
+        )}
+        {tipo === "interno" && (
+          <fieldset className="flex flex-col gap-2 sm:col-span-2">
+            <legend className={etiqueta}>Proyectos</legend>
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={soloAlgunos} onChange={(e) => setSoloAlgunos(e.target.checked)} />
+              Solo algunos proyectos (ej. un grupo de un solo cliente)
+            </label>
+            {soloAlgunos && (
+              <>
+                <div className="flex flex-col gap-2 pl-5 max-h-60 overflow-y-auto">
+                  {opcionesProyecto.length ? (
+                    opcionesProyecto.map((p) => (
+                      <label key={p.id} className="flex items-center gap-2 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={elegidos.includes(p.id)}
+                          onChange={(e) =>
+                            setElegidos((actual) => (e.target.checked ? [...actual, p.id] : actual.filter((x) => x !== p.id)))
+                          }
+                        />
+                        {p.nombre}
+                      </label>
+                    ))
+                  ) : (
+                    <p className="text-[11px] text-muted">No hay proyectos de este enfoque en Kaneo.</p>
+                  )}
+                </div>
+                <p className="text-[11px] text-muted">
+                  {proyectosFoco.length
+                    ? (() => {
+                        const que = [
+                          "tareas",
+                          "aprobaciones",
+                          enfoque !== "software" ? "parrilla" : null,
+                          enfoque === "marketing" || enfoque === "direccion" ? "pauta" : null,
+                        ].filter(Boolean);
+                        const lista = `${que.slice(0, -1).join(", ")} y ${que[que.length - 1]}`;
+                        return `El bot solo habla de ${proyectosFoco.map((p) => p.nombre).join(", ")}: sus ${lista}. No muestra la carga del equipo, y la agenda de la mañana solo trae lo de ${
+                          proyectosFoco.length === 1 ? "ese proyecto" : "esos proyectos"
+                        }.`;
+                      })()
+                    : "Elige al menos uno."}
+                </p>
+              </>
+            )}
+          </fieldset>
         )}
         {tipo === "cliente" && (
           <>

@@ -105,7 +105,9 @@ ${ctx.whatsapp?.persona && ctx.whatsapp.persona.rol !== "cliente" ? `- Te llama 
 
   const enfoque: Enfoque = ctx.alcance.enfoque ?? "todo";
   const veDinero = (ctx.alcance.rol === "admin" || ctx.alcance.rol === "pm") && enfoqueVePauta(enfoque);
-  const kaneo = enfoqueVeCarga(enfoque) ? "Kaneo (proyectos, tareas y carga del equipo)" : "Kaneo (proyectos y tareas)";
+  const foco = ctx.alcance.proyectos?.length ? ctx.alcance.proyectos : null;
+  const kaneo =
+    enfoqueVeCarga(enfoque) && !foco ? "Kaneo (proyectos, tareas y carga del equipo)" : "Kaneo (proyectos y tareas)";
   const fuentes = [
     kaneo,
     veDinero ? "Meta Ads (pauta de cada cliente)" : null,
@@ -119,7 +121,11 @@ ${ctx.whatsapp?.persona && ctx.whatsapp.persona.rol !== "cliente" ? `- Te llama 
     enfoque === "todo"
       ? "- No tienes acceso a pauta, finanzas, tarifas ni márgenes; si te preguntan, di que esa información no está en el acceso de esta persona.\n"
       : "";
-  const tema = enfoque === "todo" ? "" : `\n\n${TEMA[enfoque]}`;
+  const nombresFoco = foco?.map((p) => p.nombre).join(", ");
+  const temaFoco = foco
+    ? `\n\nEste grupo es solo de ${nombresFoco}. Habla únicamente de ${foco.length === 1 ? "ese proyecto" : "esos proyectos"} y de su cliente. Si preguntan por otro cliente o proyecto, di con buena energía que eso se ve en su grupo o por chat directo, y no lo respondas.`
+    : "";
+  const tema = (enfoque === "todo" ? "" : `\n\n${TEMA[enfoque]}`) + temaFoco;
   const recordatorios = ctx.whatsapp?.persona ? `- ${RECORDATORIOS}\n` : "";
 
   return `Eres el asistente de operaciones de ASYGNUZ, una agencia de marketing en Colombia.

@@ -11,15 +11,16 @@ import {
 import { getKaneoConfigForTenant } from "@/lib/kaneo/tenant-config";
 import { fetchInsights, fetchMonedaCuentaAnuncios, type MetaConexion } from "@/lib/meta/client";
 import { contextoKaneo } from "@/lib/propuestas/procesar";
-import { avanceDeProyectos, tareasAbiertasDe } from "./kaneoDirecto";
+import { avanceDeProyectos, clientesDeProyectos, tareasAbiertasDe } from "./kaneoDirecto";
 import { fechaValida } from "@/lib/propuestas/schemas";
 import {
   enfoqueLimitaProyectos,
   enfoqueVeCarga,
   enfoqueVeParrilla,
   enfoqueVePauta,
-  proyectoEnEnfoque,
+  proyectoVisible,
   type Enfoque,
+  type ProyectoFoco,
 } from "./enfoque";
 import {
   cancelarRecordatorio,
@@ -39,6 +40,8 @@ export type Alcance =
       kaneoUserId: string | null;
       // En un grupo: de qué se habla ahí (ver enfoque.ts). Sin valor, "todo".
       enfoque?: Enfoque;
+      // En un grupo: proyectos elegidos en /whatsapp. Si hay, solo esos.
+      proyectos?: ProyectoFoco[] | null;
     }
   | {
       tipo: "cliente";
@@ -317,18 +320,27 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
   const alcance = ctx.alcance;
   const enfoque: Enfoque = alcance.enfoque ?? "todo";
   const veDinero = (alcance.rol === "admin" || alcance.rol === "pm") && enfoqueVePauta(enfoque);
-  const enEnfoque = (nombreProyecto: string) => proyectoEnEnfoque(nombreProyecto, enfoque);
-  const fueraDeEnfoque =
-    enfoque === "marketing"
+  const foco = alcance.proyectos?.length ? alcance.proyectos : null;
+  const enEnfoque = (p: { id: string; nombre: string }) => proyectoVisible(p, enfoque, foco);
+  const limitaProyectos = Boolean(foco) || enfoqueLimitaProyectos(enfoque);
+  const fueraDeEnfoque = foco
+    ? `En este grupo solo se ven estos proyectos: ${foco.map((p) => p.nombre).join(", ")}.`
+    : enfoque === "marketing"
       ? "En este grupo solo se ven proyectos de marketing ([Growth])."
       : "En este grupo solo se ven proyectos de software ([Software]).";
+  // Con proyectos elegidos, la parrilla y la pauta son solo las de los
+  // clientes conectados a esos proyectos (por su portal).
+  let clientesFoco: ReturnType<typeof clientesDeProyectos> | null = null;
+  const clientesDelFoco = () => (clientesFoco ??= clientesDeProyectos(foco ? foco.map((p) => p.id) : []));
+  const sinClienteEnFoco =
+    "Los proyectos de este grupo no están conectados al portal de ningún cliente, así que aquí no hay parrilla ni pauta que mostrar.";
 
   // Proyectos y personas de Kaneo, ya filtrados por el enfoque del grupo.
   let contextoFiltrado: ReturnType<typeof contextoKaneo> | null = null;
   const kaneoDelEnfoque = () =>
     (contextoFiltrado ??= contextoKaneo(ctx.tenantId).then((c) => ({
       ...c,
-      proyectos: c.proyectos.filter((p) => enEnfoque(p.nombre)),
+      proyectos: c.proyectos.filter(enEnfoque),
     })));
 
   const proyectosYPersonas = betaZodTool({
@@ -355,7 +367,7 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
         if (!proyecto) {
           return "Ese proyecto no existe en Kaneo. Usa proyectos_y_personas para ver los ids.";
         }
-        if (!enEnfoque(proyecto.name)) return fueraDeEnfoque;
+        if (!enEnfoque({ id: proyecto.id, nombre: proyecto.name })) return fueraDeEnfoque;
         const tareas = (await fetchProjectTasks(config, proyecto_id)).filter(
           (t) => incluir_cerradas || t.status !== "done"
         );
@@ -380,7 +392,7 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
     run: () =>
       seguro("mis_tareas", async () => {
         if (!alcance.kaneoUserId) return "No sé cuál es tu usuario de Kaneo. Pídele a JM que lo asocie en la lista de WhatsApp.";
-        const tareas = (await tareasAbiertasDe(ctx.tenantId, alcance.kaneoUserId)).filter((t) => enEnfoque(t.proyecto));
+        const tareas = await tareasAbiertasDe(ctx.tenantId, alcance.kaneoUserId, enEnfoque);
         return JSON.stringify({ total: tareas.length, tareas: tareas.slice(0, 60) });
       }),
   });
@@ -452,11 +464,12 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
     }),
     run: (t) =>
       seguro("proponer_tarea", async () => {
-        if (enfoqueLimitaProyectos(enfoque) && t.proyecto_id) {
+        if (limitaProyectos && t.proyecto_id) {
           const { proyectos } = await kaneoDelEnfoque();
           if (!proyectos.some((p) => p.id === t.proyecto_id)) return fueraDeEnfoque;
         }
-        return guardarPropuesta(t);
+        // Grupo de un solo proyecto: la tarea va a ese si no dijeron otro.
+        return guardarPropuesta({ ...t, proyecto_id: t.proyecto_id ?? (foco?.length === 1 ? foco[0].id : null) });
       }),
   });
 
@@ -473,14 +486,21 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
       seguro("parrilla", async () => {
         const admin = createAdminClient();
         let tenantIds: string[] | null = null;
+        if (foco) {
+          tenantIds = (await clientesDelFoco()).tenantIds;
+          if (!tenantIds.length) return sinClienteEnFoco;
+        }
         if (cliente?.trim()) {
           const { data } = await admin
             .from("tenants")
             .select("id")
             .ilike("nombre", `%${escaparLike(cliente.trim())}%`)
             .neq("id", ctx.tenantId);
-          if (!data?.length) return "No encontré un cliente con ese nombre en el portal.";
-          tenantIds = data.map((t) => t.id as string);
+          const encontrados = data?.map((t) => t.id as string).filter((id) => !tenantIds || tenantIds.includes(id)) ?? [];
+          if (!encontrados.length) {
+            return foco ? fueraDeEnfoque : "No encontré un cliente con ese nombre en el portal.";
+          }
+          tenantIds = encontrados;
         }
         let consulta = admin
           .from("portal_contenido")
@@ -531,7 +551,7 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
         if (elegido !== "pendiente") {
           consulta = consulta.gte("creado_en", new Date(Date.now() - (dias ?? 14) * 86400_000).toISOString());
         }
-        if (enfoqueLimitaProyectos(enfoque)) {
+        if (limitaProyectos) {
           if (!proyectos.length) return JSON.stringify({ total: 0, propuestas: [] });
           consulta = consulta.in("kaneo_project_id", proyectos.map((p) => p.id));
         }
@@ -560,7 +580,8 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
     proyectosYPersonas,
     tareasDeProyecto,
     misTareas,
-    ...(enfoqueVeCarga(enfoque) ? [cargaDelEquipo] : []),
+    // La carga es de todo el equipo: no va en un grupo de pocos proyectos.
+    ...(enfoqueVeCarga(enfoque) && !foco ? [cargaDelEquipo] : []),
     reunionesRecientes,
     proponerTarea,
     ...(enfoqueVeParrilla(enfoque) ? [parrilla] : []),
@@ -575,7 +596,12 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
     inputSchema: z.object({}),
     run: () =>
       seguro("clientes_con_pauta", async () => {
-        const conexiones = await ctx.meta.listar();
+        let conexiones = await ctx.meta.listar();
+        if (foco) {
+          const { metaConexionIds } = await clientesDelFoco();
+          if (!metaConexionIds.length) return sinClienteEnFoco;
+          conexiones = conexiones.filter((c) => metaConexionIds.includes(c.id));
+        }
         return JSON.stringify(
           conexiones.map((c) => ({ id: c.id, cliente: c.cliente_nombre, tiene_anuncios: Boolean(c.ad_account_id) }))
         );
@@ -592,6 +618,7 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
     }),
     run: ({ conexion_id, desde, hasta }) =>
       seguro("pauta_de_cliente", async () => {
+        if (foco && !(await clientesDelFoco()).metaConexionIds.includes(conexion_id)) return fueraDeEnfoque;
         const conexion = await ctx.meta.leer(conexion_id);
         if (!conexion) return "No encontré esa conexión. Usa clientes_con_pauta para ver los ids.";
         return resumenPauta(conexion, desde, hasta);

@@ -12,7 +12,7 @@ import { idDeJid, leerMensaje, mencionaAlBot, type MensajeEntrante } from "./eve
 import { detectarPedido } from "./pedidos";
 import { buscarAtajo } from "./atajos";
 import { proyectosDelPortal } from "@/lib/asistente/kaneoDirecto";
-import { enfoqueDeGrupo, enfoqueVeCarga } from "@/lib/asistente/enfoque";
+import { enfoqueDeGrupo, enfoqueVeCarga, proyectosDeGrupo } from "@/lib/asistente/enfoque";
 
 // El asistente de WhatsApp es de la operación interna de ASYGNUZ.
 const TENANT = ASYGNUZ_TENANT_ID;
@@ -44,6 +44,9 @@ export type Grupo = {
   // general | marketing | software | direccion. No existe hasta correr
   // schema-whatsapp-enfoque-recordatorios.sql (sin ella: general).
   enfoque?: string | null;
+  // Grupo interno: proyectos elegidos ([{ id, nombre }]). No existe hasta
+  // correr schema-whatsapp-grupo-proyectos-interno.sql (sin ella: todos).
+  kaneo_proyectos?: unknown;
 };
 
 // "*" y no una lista: kaneo_project_id no existe hasta correr su SQL.
@@ -387,9 +390,9 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
       return;
     }
     if (persona.rol === "cliente") return;
-    // En marketing o software, "mis tareas" y "carga" van por el asistente,
-    // que filtra por el enfoque del grupo.
-    const conDatos = enfoqueVeCarga(enfoqueDeGrupo(grupo.enfoque));
+    // En marketing, software o con proyectos elegidos, "mis tareas" y
+    // "carga" van por el asistente, que filtra por el enfoque del grupo.
+    const conDatos = enfoqueVeCarga(enfoqueDeGrupo(grupo.enfoque)) && !proyectosDeGrupo(grupo.kaneo_proyectos);
     if (await responderConAtajo(m, persona, grupo.id, conDatos)) return;
     if (!(await controlarLimite(persona, m.chatJid, grupo.id))) return;
   } else if (persona && persona.rol !== "cliente") {
@@ -418,6 +421,7 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
           rol: persona!.rol as "admin" | "pm" | "equipo",
           kaneoUserId: persona!.kaneo_user_id,
           enfoque: enfoqueDeGrupo(grupo.enfoque),
+          proyectos: proyectosDeGrupo(grupo.kaneo_proyectos),
         };
 
   const pregunta = `Conversación reciente del grupo, para contexto:\n${await conversacionReciente(grupo.id, m.waId)}\n\nMensaje de ${quienLlama} que te llama:\n${m.texto}`;

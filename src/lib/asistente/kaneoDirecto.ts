@@ -14,9 +14,17 @@ export type TareaAbierta = {
   fecha_limite: string | null;
 };
 
-export async function tareasAbiertasDe(tenantId: string, kaneoUserId: string): Promise<TareaAbierta[]> {
+// incluirProyecto: para un grupo con enfoque o con proyectos elegidos, solo
+// se consultan esos (y se ahorran llamadas a Kaneo).
+export async function tareasAbiertasDe(
+  tenantId: string,
+  kaneoUserId: string,
+  incluirProyecto: (p: { id: string; nombre: string }) => boolean = () => true
+): Promise<TareaAbierta[]> {
   const { config, workspaceId } = await getKaneoConfigForTenant(tenantId);
-  const proyectos = (await fetchProjects(config, workspaceId)).filter((p) => !p.archivedAt);
+  const proyectos = (await fetchProjects(config, workspaceId)).filter(
+    (p) => !p.archivedAt && incluirProyecto({ id: p.id, nombre: p.name })
+  );
   const porProyecto = await Promise.all(
     proyectos.map(async (p) =>
       (await fetchProjectTasks(config, p.id).catch(() => []))
@@ -48,6 +56,21 @@ export async function proyectosDelPortal(tenantClienteId: string | null): Promis
     .select("kaneo_project_id")
     .eq("tenant_id", tenantClienteId);
   return (data ?? []).map((f) => f.kaneo_project_id as string);
+}
+
+// Al revés: los clientes (portales) y sus cuentas de Meta conectados a unos
+// proyectos de Kaneo. Para que un grupo de un solo cliente vea su parrilla y
+// su pauta, y no las de los demás. Si algo falla, vacío: no ve nada.
+export async function clientesDeProyectos(
+  kaneoProyectoIds: string[]
+): Promise<{ tenantIds: string[]; metaConexionIds: string[] }> {
+  if (!kaneoProyectoIds.length) return { tenantIds: [], metaConexionIds: [] };
+  const admin = createAdminClient();
+  const { data } = await admin.from("portal_kaneo_proyectos").select("tenant_id").in("kaneo_project_id", kaneoProyectoIds);
+  const tenantIds = [...new Set((data ?? []).map((f) => f.tenant_id as string))];
+  if (!tenantIds.length) return { tenantIds, metaConexionIds: [] };
+  const { data: metas } = await admin.from("portal_meta_conexiones").select("conexion_id").in("tenant_id", tenantIds);
+  return { tenantIds, metaConexionIds: [...new Set((metas ?? []).map((m) => m.conexion_id as string))] };
 }
 
 type TareaCliente = { titulo: string; fecha_limite: string | null; proyecto: string };
