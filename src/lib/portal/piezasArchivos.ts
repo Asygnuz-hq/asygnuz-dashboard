@@ -82,3 +82,29 @@ export function modoPublicacion(
   }
   return laminas[0] === "video" ? { modo: "reel", etiqueta: "Reel" } : { modo: "foto", etiqueta: "Foto en el feed" };
 }
+
+// Dónde puede salir una pieza según sus archivos, para elegirlo al publicar.
+// `formato` es como queda en la columna Formato de la parrilla (catálogo
+// FORMATOS), que es lo que después lee modoPublicacion.
+// - 1 foto: feed o historia.
+// - 1 video: reel (Instagram ya no tiene video de feed aparte: el reel
+//   también sale en el perfil) o historia.
+// - Varios archivos: carrusel en el feed, o historias seguidas.
+export type DestinoPublicacion = { modo: ModoPublicacion; etiqueta: string; formato: string };
+
+export function destinosPublicacion(laminas: TipoLamina[]): DestinoPublicacion[] {
+  if (!laminas.length) return [];
+  const historias: DestinoPublicacion = {
+    modo: "historias",
+    etiqueta: laminas.length === 1 ? "Historia" : `${laminas.length} historias`,
+    formato: "Historia",
+  };
+  if (laminas.length > 1) {
+    return laminas.length <= MAXIMO_LAMINAS
+      ? [{ modo: "carrusel", etiqueta: "Feed (carrusel)", formato: "Carrusel" }, historias]
+      : [historias];
+  }
+  return laminas[0] === "video"
+    ? [{ modo: "reel", etiqueta: "Reel", formato: "Reels" }, historias]
+    : [{ modo: "foto", etiqueta: "Feed (foto)", formato: "Post" }, historias];
+}

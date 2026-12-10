@@ -3,7 +3,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAsygnuzAdmin } from "@/lib/portal/adminAuth";
 import { tenantIdValido } from "@/lib/portal/tenantId";
 import { bodyValido } from "@/lib/api/validarBody";
-import { modoPublicacion, rutasDePieza, tipoDeRuta } from "@/lib/portal/piezasArchivos";
+import { destinosPublicacion, modoPublicacion, rutasDePieza, tipoDeRuta } from "@/lib/portal/piezasArchivos";
 import { PERMISO_PUBLICAR } from "@/lib/meta/permisos";
 import {
   momentoDePublicacion,
@@ -17,6 +17,8 @@ export const maxDuration = 120;
 const schema = z.object({
   accion: z.enum(["programar", "ahora", "cancelar"]),
   conexionId: z.string().uuid().nullable().optional(),
+  // Dónde sale: si viene, la columna Formato de la fila queda igual.
+  destino: z.enum(["foto", "reel", "carrusel", "historias"]).nullable().optional(),
 });
 
 const AVISO_MIGRACION = "Falta correr supabase/schema-publicacion-instagram.sql en Supabase para publicar desde la parrilla.";
@@ -34,7 +36,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
 
   const validado = await bodyValido(request, schema);
   if (validado instanceof Response) return validado;
-  const { accion, conexionId } = validado.data;
+  const { accion, conexionId, destino } = validado.data;
 
   const admin = createAdminClient();
   const { data: fila, error } = await admin
@@ -114,7 +116,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
     .eq("tenant_id", tenantId)
     .maybeSingle();
   if (!pieza) return Response.json({ error: "La pieza de esta publicación ya no existe en el portal." }, { status: 409 });
-  const modo = modoPublicacion(fila.tipo as string | null, rutasDePieza(pieza).map(tipoDeRuta));
+  const laminas = rutasDePieza(pieza).map(tipoDeRuta);
+  let formato = fila.tipo as string | null;
+  if (destino) {
+    const elegido = destinosPublicacion(laminas).find((d) => d.modo === destino);
+    if (!elegido) {
+      return Response.json({ error: "Esta pieza no se puede publicar ahí (un reel tiene que ser un video)." }, { status: 400 });
+    }
+    formato = elegido.formato;
+  }
+  const modo = modoPublicacion(formato, laminas);
   if ("error" in modo) return Response.json({ error: modo.error }, { status: 409 });
 
   if (accion === "programar") {
@@ -131,6 +142,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
     .from("portal_contenido")
     .update({
       publicar_conexion_id: cuenta,
+      // Si se sigue una publicación que salió a medias, el destino no cambia.
+      tipo: continuar ? fila.tipo : formato,
       publicacion_estado: continuar ? "procesando" : "programada",
       publicacion_paso: continuar,
       publicacion_error: null,

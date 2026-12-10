@@ -10,6 +10,7 @@ import {
   type AccionPublicacion,
   type ArchivosYCuentas,
   type Contenido,
+  type DestinoElegido,
 } from "@/components/portal/parrilla/tipos";
 
 type Cliente = { id: string; nombre: string; slug: string; color_acento?: string | null };
@@ -96,10 +97,15 @@ export default function ParrillaAdminPage({ params }: { params: Promise<{ tenant
   }, [tenantId]);
 
   const publicar = useCallback(
-    async (id: string, accion: AccionPublicacion, conexionId: string | null): Promise<string | null> => {
+    async (
+      id: string,
+      accion: AccionPublicacion,
+      conexionId: string | null,
+      destino: DestinoElegido | null
+    ): Promise<string | null> => {
       const data = await api(`/api/portal-admin/clientes/${tenantId}/contenido/${id}/publicacion`, {
         method: "POST",
-        body: JSON.stringify({ accion, conexionId }),
+        body: JSON.stringify({ accion, conexionId, destino }),
       });
       if (data.contenido) setContenido((prev) => prev.map((c) => (c.id === id ? data.contenido : c)));
       const r = data.resultado as { estado: string; error?: string } | undefined;

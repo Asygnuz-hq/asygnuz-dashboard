@@ -48,8 +48,9 @@ import {
   type ArchivosYCuentas,
   type Contenido,
   type CuentaInstagram,
+  type DestinoElegido,
 } from "./tipos";
-import { modoPublicacion } from "@/lib/portal/piezasArchivos";
+import { destinosPublicacion, modoPublicacion } from "@/lib/portal/piezasArchivos";
 
 export type FilaImportable = {
   titulo: string;
@@ -85,7 +86,12 @@ type Props = {
   cargarArchivos?: (id: string) => Promise<ArchivosYCuentas>;
   // Solo gestión: programar, publicar ya o cancelar en Instagram. Devuelve
   // el mensaje para mostrar.
-  publicar?: (id: string, accion: AccionPublicacion, conexionId: string | null) => Promise<string | null>;
+  publicar?: (
+    id: string,
+    accion: AccionPublicacion,
+    conexionId: string | null,
+    destino: DestinoElegido | null
+  ) => Promise<string | null>;
 };
 
 const SIN_BORDE: CSSProperties = { background: "transparent", borderColor: "transparent" };
@@ -1499,7 +1505,16 @@ function PublicarInstagram({
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
 
-  const modo = modoPublicacion(c.tipo, archivos.map((a) => a.tipo));
+  const laminas = archivos.map((a) => a.tipo);
+  const destinos = destinosPublicacion(laminas);
+  const actual = modoPublicacion(c.tipo, laminas);
+  // Por defecto, lo que dice la columna Formato si sirve; si no, la primera opción.
+  const [destino, setDestino] = useState<DestinoElegido | null>(
+    (!("error" in actual) && destinos.some((d) => d.modo === actual.modo) ? actual.modo : destinos[0]?.modo) ?? null
+  );
+  const elegido = destinos.find((d) => d.modo === destino);
+  // Una vez programada o publicada, manda lo que quedó en la fila.
+  const modo = estadoDe(c) || !elegido ? actual : modoPublicacion(elegido.formato, laminas);
   const elegida = cuentas.find((x) => x.id === (c.publicar_conexion_id ?? cuenta));
   const arroba = elegida?.usuario ? `@${elegida.usuario}` : elegida?.nombre ?? "la cuenta";
   const cuando =
@@ -1513,7 +1528,7 @@ function PublicarInstagram({
     setOcupado(true);
     setAviso(null);
     try {
-      setAviso(await publicar(c.id, accion, cuenta || null));
+      setAviso(await publicar(c.id, accion, cuenta || null, accion === "cancelar" ? null : destino));
     } catch (e) {
       setAviso(e instanceof Error ? e.message : "No se pudo.");
     } finally {
@@ -1527,10 +1542,11 @@ function PublicarInstagram({
   const secundario = `${boton} border border-border text-foreground hover:bg-foreground/5`;
 
   let cuerpo: ReactNode;
+  const como = "error" in modo ? "" : ` como ${nombreDestino(modo.modo, modo.etiqueta)}`;
   if (estado === "publicada") {
     cuerpo = (
       <p className="text-xs text-foreground">
-        Publicada en {arroba}
+        Publicada{como} en {arroba}
         {c.publicado_en ? ` el ${fechaCorta(c.publicado_en.slice(0, 10))}` : ""}.{" "}
         {c.link && (
           <a href={c.link} target="_blank" rel="noreferrer" className="underline">
@@ -1549,8 +1565,9 @@ function PublicarInstagram({
     cuerpo = (
       <>
         <p className="text-xs text-foreground">
-          Programada: {"error" in modo ? "" : `${modo.etiqueta.toLowerCase()} `}en {arroba}
-          {cuando ? ` el ${cuando}` : ""}. Si cambias la fecha o la hora en la fila, sale a la nueva hora.
+          Programada{como} en {arroba}
+          {cuando ? ` el ${cuando}` : ""}. Si cambias la fecha o la hora en la fila, sale a la nueva hora. Para
+          cambiar dónde sale, cancela y vuelve a programar.
         </p>
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={ocupado} onClick={() => hacer("ahora")} className={secundario}>
@@ -1594,6 +1611,30 @@ function PublicarInstagram({
   } else {
     cuerpo = (
       <>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] text-muted">¿Dónde sale?</span>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Dónde sale en Instagram">
+            {destinos.map((d) => (
+              <button
+                key={d.modo}
+                type="button"
+                role="radio"
+                aria-checked={destino === d.modo}
+                onClick={() => setDestino(d.modo)}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold cursor-pointer ${
+                  destino === d.modo
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border text-foreground hover:bg-foreground/5"
+                }`}
+              >
+                {d.etiqueta}
+              </button>
+            ))}
+          </div>
+          {laminas.length === 1 && laminas[0] === "imagen" && (
+            <p className="text-[11px] text-muted">Para que salga como reel, sube la pieza en video (con la música ya puesta).</p>
+          )}
+        </div>
         {conPermiso.length > 1 && (
           <select value={cuenta} onChange={(e) => setCuenta(e.target.value)} className="text-xs self-start">
             {conPermiso.map((x) => (
@@ -1604,8 +1645,9 @@ function PublicarInstagram({
           </select>
         )}
         <p className="text-xs text-foreground">
-          Sale como {modo.etiqueta.toLowerCase()} en {arroba}
+          Sale{como} en {arroba}
           {cuando ? `, el ${cuando}` : ""}.
+          {modo.modo === "reel" ? " El reel también queda en el perfil." : ""}
           {modo.modo === "historias"
             ? " Las historias salen sin stickers ni links: Instagram no los deja poner por API."
             : c.copy?.trim()
@@ -1636,4 +1678,15 @@ function PublicarInstagram({
       )}
     </div>
   );
+}
+
+function estadoDe(c: Contenido): boolean {
+  return Boolean(c.publicacion_estado && c.publicacion_estado !== "error");
+}
+
+function nombreDestino(modo: string, etiqueta: string): string {
+  if (modo === "foto") return "foto en el feed";
+  if (modo === "carrusel") return `carrusel en el feed (${etiqueta.replace(/^Carrusel de /, "")})`;
+  if (modo === "reel") return "reel";
+  return etiqueta.toLowerCase();
 }

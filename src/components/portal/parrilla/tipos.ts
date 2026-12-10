@@ -47,6 +47,7 @@ export type ArchivoPublicacion = { url: string; descarga: string; nombre: string
 export type CuentaInstagram = { id: string; nombre: string; usuario: string | null; puedePublicar: boolean };
 export type ArchivosYCuentas = { archivos: ArchivoPublicacion[]; cuentas: CuentaInstagram[] };
 export type AccionPublicacion = "programar" | "ahora" | "cancelar";
+export type DestinoElegido = "foto" | "reel" | "carrusel" | "historias";
 
 // Campos editables → nombre que espera la API (camelCase del schema zod).
 export const CAMPO_API: Record<string, string> = {
