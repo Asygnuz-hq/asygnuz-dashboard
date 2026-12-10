@@ -5,7 +5,12 @@ import Link from "next/link";
 import { ArrowLeft } from "@phosphor-icons/react";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
 import ParrillaVista, { type FilaImportable } from "@/components/portal/parrilla/ParrillaVista";
-import { CAMPO_API, type ArchivoPublicacion, type Contenido } from "@/components/portal/parrilla/tipos";
+import {
+  CAMPO_API,
+  type AccionPublicacion,
+  type ArchivosYCuentas,
+  type Contenido,
+} from "@/components/portal/parrilla/tipos";
 
 type Cliente = { id: string; nombre: string; slug: string; color_acento?: string | null };
 
@@ -85,9 +90,26 @@ export default function ParrillaAdminPage({ params }: { params: Promise<{ tenant
     setContenido((prev) => [...prev, ...(data.insertados ?? [])]);
   }
 
-  const cargarArchivos = useCallback(
-    async (id: string): Promise<ArchivoPublicacion[]> =>
-      (await api(`/api/portal-admin/clientes/${tenantId}/contenido/${id}/archivos`)).archivos ?? [],
+  const cargarArchivos = useCallback(async (id: string): Promise<ArchivosYCuentas> => {
+    const data = await api(`/api/portal-admin/clientes/${tenantId}/contenido/${id}/archivos`);
+    return { archivos: data.archivos ?? [], cuentas: data.cuentas ?? [] };
+  }, [tenantId]);
+
+  const publicar = useCallback(
+    async (id: string, accion: AccionPublicacion, conexionId: string | null): Promise<string | null> => {
+      const data = await api(`/api/portal-admin/clientes/${tenantId}/contenido/${id}/publicacion`, {
+        method: "POST",
+        body: JSON.stringify({ accion, conexionId }),
+      });
+      if (data.contenido) setContenido((prev) => prev.map((c) => (c.id === id ? data.contenido : c)));
+      const r = data.resultado as { estado: string; error?: string } | undefined;
+      if (r?.estado === "publicada") return "Publicada en Instagram.";
+      if (r?.estado === "procesando") return "Instagram la está procesando: queda publicada en unos minutos.";
+      if (r?.estado === "error") return r.error ?? "No se pudo publicar.";
+      if (accion === "programar") return "Programada.";
+      if (accion === "cancelar") return "Se canceló la programación.";
+      return null;
+    },
     [tenantId]
   );
 
@@ -130,6 +152,7 @@ export default function ParrillaAdminPage({ params }: { params: Promise<{ tenant
         onImportar={importar}
         onBorrar={borrar}
         cargarArchivos={cargarArchivos}
+        publicar={publicar}
       />
     </div>
   );

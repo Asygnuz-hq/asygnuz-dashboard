@@ -17,6 +17,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { KpiCard } from "@/components/KpiCard";
 import { leerConversiones, roasDelTotal, formatoRoas } from "@/lib/meta/conversiones";
 import { useIsAdmin } from "@/lib/useIsAdmin";
+import { useGestionaPortales } from "@/lib/useGestionaPortales";
 import type { MetaInsightRow, InstagramMedia, PuntoDiario, InstagramDemografia, FacebookPost } from "@/lib/meta/client";
 
 type Conexion = {
@@ -412,6 +413,34 @@ export default function MetricasClientesPage() {
   const [errorFacebook, setErrorFacebook] = useState<string | null>(null);
   const [sheetsCopiado, setSheetsCopiado] = useState(false);
   const esAdmin = useIsAdmin();
+  const gestionaPortales = useGestionaPortales();
+  // Pegar el token de Instagram generado en developers.facebook.com.
+  const [tokenPara, setTokenPara] = useState<string | null>(null);
+  const [tokenTexto, setTokenTexto] = useState("");
+  const [tokenGuardando, setTokenGuardando] = useState(false);
+  const [tokenAviso, setTokenAviso] = useState<{ id: string; texto: string } | null>(null);
+
+  async function guardarToken(c: Conexion) {
+    setTokenGuardando(true);
+    setTokenAviso(null);
+    try {
+      const res = await fetch(`/api/meta/conexiones/${c.id}/instagram-token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: tokenTexto }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? "No se pudo guardar el token.");
+      setTokenAviso({ id: c.id, texto: data.mensaje });
+      setTokenTexto("");
+      setTokenPara(null);
+      await cargarConexiones();
+    } catch (err) {
+      setTokenAviso({ id: c.id, texto: err instanceof Error ? err.message : "No se pudo guardar el token." });
+    } finally {
+      setTokenGuardando(false);
+    }
+  }
 
   // El export_token ya no viene en la lista de conexiones (Kaneo #40): un
   // admin lo pide (GET) o lo rota (POST) al momento de copiarlo.
@@ -767,6 +796,54 @@ export default function MetricasClientesPage() {
                   Conectar Instagram
                 </a>
               )}
+              {gestionaPortales && tokenPara !== c.id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTokenPara(c.id);
+                    setTokenTexto("");
+                    setTokenAviso(null);
+                  }}
+                  className="mt-2 ml-2 inline-block text-xs rounded-md px-2 py-1 bg-surface-alt hover:bg-accent hover:text-accent-foreground transition"
+                >
+                  Pegar token de Instagram
+                </button>
+              )}
+              {tokenPara === c.id && (
+                <form
+                  className="mt-3 flex flex-col gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    guardarToken(c);
+                  }}
+                >
+                  <label className="flex flex-col gap-1 text-xs text-muted">
+                    Token de developers.facebook.com (Instagram → Generar tokens)
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={tokenTexto}
+                      onChange={(e) => setTokenTexto(e.target.value)}
+                      placeholder="IGAA…"
+                      className="w-full text-xs"
+                    />
+                  </label>
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={tokenGuardando || tokenTexto.trim().length < 40}
+                      className="text-xs rounded-md px-3 py-1 bg-accent text-accent-foreground disabled:opacity-50"
+                    >
+                      {tokenGuardando ? "Revisando…" : "Guardar"}
+                    </button>
+                    <button type="button" onClick={() => setTokenPara(null)} className="text-xs text-muted hover:text-foreground">
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              )}
+              {tokenAviso?.id === c.id && <p className="mt-2 text-xs text-muted" role="status">{tokenAviso.texto}</p>}
             </div>
           ))}
         </div>

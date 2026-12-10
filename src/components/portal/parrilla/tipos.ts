@@ -34,10 +34,19 @@ export type Contenido = {
   aprobado_en?: string | null;
   // Pieza aprobada en el portal de la que salió esta publicación (parrilla v4).
   pieza_id?: string | null;
+  // Publicación automática en Instagram (schema-publicacion-instagram.sql).
+  publicar_conexion_id?: string | null;
+  publicacion_estado?: "programada" | "procesando" | "publicada" | "error" | null;
+  publicacion_error?: string | null;
+  publicado_en?: string | null;
 };
 
 // Archivos de la pieza para descargar y publicar (solo gestión ASYGNUZ).
 export type ArchivoPublicacion = { url: string; descarga: string; nombre: string; tipo: "imagen" | "video" };
+// Cuentas de Instagram del cliente (amarradas a su portal).
+export type CuentaInstagram = { id: string; nombre: string; usuario: string | null; puedePublicar: boolean };
+export type ArchivosYCuentas = { archivos: ArchivoPublicacion[]; cuentas: CuentaInstagram[] };
+export type AccionPublicacion = "programar" | "ahora" | "cancelar";
 
 // Campos editables → nombre que espera la API (camelCase del schema zod).
 export const CAMPO_API: Record<string, string> = {

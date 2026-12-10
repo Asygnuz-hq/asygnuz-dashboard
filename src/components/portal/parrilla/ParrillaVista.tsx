@@ -43,9 +43,13 @@ import {
   iso,
   lunesDe,
   ordenar,
+  type AccionPublicacion,
   type ArchivoPublicacion,
+  type ArchivosYCuentas,
   type Contenido,
+  type CuentaInstagram,
 } from "./tipos";
+import { modoPublicacion } from "@/lib/portal/piezasArchivos";
 
 export type FilaImportable = {
   titulo: string;
@@ -76,8 +80,12 @@ type Props = {
   onBorrar?: (id: string) => Promise<void>;
   onImportar?: (filas: FilaImportable[], campana?: string) => Promise<void>;
   onAprobar?: (id: string, estado: "aprobado" | "cambios" | "pendiente", comentario: string) => Promise<void>;
-  // Solo gestión: los archivos de la pieza amarrada a la publicación.
-  cargarArchivos?: (id: string) => Promise<ArchivoPublicacion[]>;
+  // Solo gestión: los archivos de la pieza amarrada a la publicación y las
+  // cuentas de Instagram del cliente.
+  cargarArchivos?: (id: string) => Promise<ArchivosYCuentas>;
+  // Solo gestión: programar, publicar ya o cancelar en Instagram. Devuelve
+  // el mensaje para mostrar.
+  publicar?: (id: string, accion: AccionPublicacion, conexionId: string | null) => Promise<string | null>;
 };
 
 const SIN_BORDE: CSSProperties = { background: "transparent", borderColor: "transparent" };
@@ -193,6 +201,7 @@ export default function ParrillaVista({
   onImportar,
   onAprobar,
   cargarArchivos,
+  publicar,
 }: Props) {
   const acento = colorAcento || "#C9A45C";
   const acentoInk = `color-mix(in srgb, ${acento} 74%, var(--foreground))`;
@@ -463,6 +472,7 @@ export default function ParrillaVista({
           onBorrar={editable ? onBorrar : undefined}
           onAprobar={!editable ? onAprobar : undefined}
           cargarArchivos={cargarArchivos}
+          publicar={publicar}
           cerrar={() => setAbierto(null)}
         />
       )}
@@ -990,6 +1000,7 @@ function Detalle({
   onBorrar,
   onAprobar,
   cargarArchivos,
+  publicar,
   cerrar,
 }: {
   c: Contenido;
@@ -999,6 +1010,7 @@ function Detalle({
   onBorrar?: (id: string) => Promise<void>;
   onAprobar?: Props["onAprobar"];
   cargarArchivos?: Props["cargarArchivos"];
+  publicar?: Props["publicar"];
   cerrar: () => void;
 }) {
   const [copiado, setCopiado] = useState(false);
@@ -1177,7 +1189,9 @@ function Detalle({
           )
         )}
 
-        {cargarArchivos && c.pieza_id && <ContenidoAPublicar key={c.id} id={c.id} cargar={cargarArchivos} />}
+        {cargarArchivos && c.pieza_id && (
+          <ContenidoAPublicar key={c.id} c={c} cargar={cargarArchivos} publicar={publicar} />
+        )}
 
         {/* Copy / Descripción ejecutiva */}
         <div className="flex flex-col gap-1.5">
@@ -1321,11 +1335,21 @@ function puedeCompartirArchivos(): boolean {
   }
 }
 
-// Los archivos de la pieza aprobada, para bajarlos y publicarlos a mano
-// mientras no exista la publicación automática. Se monta con key={id}: cada
+// Los archivos de la pieza aprobada, para bajarlos y publicarlos a mano, y
+// la publicación automática en Instagram. Se monta con key={c.id}: cada
 // publicación empieza sin archivos y los pide una vez.
-function ContenidoAPublicar({ id, cargar }: { id: string; cargar: (id: string) => Promise<ArchivoPublicacion[]> }) {
+function ContenidoAPublicar({
+  c,
+  cargar,
+  publicar,
+}: {
+  c: Contenido;
+  cargar: NonNullable<Props["cargarArchivos"]>;
+  publicar?: Props["publicar"];
+}) {
+  const id = c.id;
   const [archivos, setArchivos] = useState<ArchivoPublicacion[] | null>(null);
+  const [cuentas, setCuentas] = useState<CuentaInstagram[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -1334,7 +1358,11 @@ function ContenidoAPublicar({ id, cargar }: { id: string; cargar: (id: string) =
   useEffect(() => {
     let vigente = true;
     cargar(id)
-      .then((a) => vigente && setArchivos(a))
+      .then((r) => {
+        if (!vigente) return;
+        setArchivos(r.archivos);
+        setCuentas(r.cuentas);
+      })
       .catch((e) => vigente && setError(e instanceof Error ? e.message : "No se pudieron cargar los archivos."));
     return () => {
       vigente = false;
@@ -1446,6 +1474,166 @@ function ContenidoAPublicar({ id, cargar }: { id: string; cargar: (id: string) =
         </div>
       )}
       {aviso && <p className="text-xs text-muted">{aviso}</p>}
+      {publicar && archivos && archivos.length > 0 && (
+        <PublicarInstagram c={c} archivos={archivos} cuentas={cuentas} publicar={publicar} />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- publicar en Instagram
+
+function PublicarInstagram({
+  c,
+  archivos,
+  cuentas,
+  publicar,
+}: {
+  c: Contenido;
+  archivos: ArchivoPublicacion[];
+  cuentas: CuentaInstagram[];
+  publicar: NonNullable<Props["publicar"]>;
+}) {
+  const conPermiso = cuentas.filter((x) => x.puedePublicar);
+  const [cuenta, setCuenta] = useState(c.publicar_conexion_id ?? conPermiso[0]?.id ?? "");
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  const modo = modoPublicacion(c.tipo, archivos.map((a) => a.tipo));
+  const elegida = cuentas.find((x) => x.id === (c.publicar_conexion_id ?? cuenta));
+  const arroba = elegida?.usuario ? `@${elegida.usuario}` : elegida?.nombre ?? "la cuenta";
+  const cuando =
+    c.fecha_publicacion && c.hora
+      ? `${diaCorto(c.fecha_publicacion)} ${fechaCorta(c.fecha_publicacion)} a las ${horaCorta(c.hora)}`
+      : null;
+  const estado = c.publicacion_estado ?? null;
+
+  async function hacer(accion: AccionPublicacion) {
+    if (accion === "ahora" && !confirm(`¿Publicar ya en Instagram (${arroba})?`)) return;
+    setOcupado(true);
+    setAviso(null);
+    try {
+      setAviso(await publicar(c.id, accion, cuenta || null));
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : "No se pudo.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  const boton =
+    "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-50 cursor-pointer";
+  const principal = `${boton} bg-foreground text-background hover:opacity-90`;
+  const secundario = `${boton} border border-border text-foreground hover:bg-foreground/5`;
+
+  let cuerpo: ReactNode;
+  if (estado === "publicada") {
+    cuerpo = (
+      <p className="text-xs text-foreground">
+        Publicada en {arroba}
+        {c.publicado_en ? ` el ${fechaCorta(c.publicado_en.slice(0, 10))}` : ""}.{" "}
+        {c.link && (
+          <a href={c.link} target="_blank" rel="noreferrer" className="underline">
+            Ver en Instagram
+          </a>
+        )}
+      </p>
+    );
+  } else if (estado === "procesando") {
+    cuerpo = (
+      <p className="text-xs text-muted">
+        Instagram está procesando los archivos. Queda publicada en unos minutos; recarga la parrilla para ver el link.
+      </p>
+    );
+  } else if (estado === "programada") {
+    cuerpo = (
+      <>
+        <p className="text-xs text-foreground">
+          Programada: {"error" in modo ? "" : `${modo.etiqueta.toLowerCase()} `}en {arroba}
+          {cuando ? ` el ${cuando}` : ""}. Si cambias la fecha o la hora en la fila, sale a la nueva hora.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={ocupado} onClick={() => hacer("ahora")} className={secundario}>
+            Publicar ahora
+          </button>
+          <button type="button" disabled={ocupado} onClick={() => hacer("cancelar")} className={secundario}>
+            Cancelar programación
+          </button>
+        </div>
+      </>
+    );
+  } else if (estado === "error") {
+    cuerpo = (
+      <>
+        <p className="text-xs text-danger whitespace-pre-wrap">{c.publicacion_error ?? "No se pudo publicar."}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={ocupado} onClick={() => hacer("ahora")} className={principal}>
+            {ocupado ? "Publicando…" : "Reintentar ahora"}
+          </button>
+          <button type="button" disabled={ocupado} onClick={() => hacer("cancelar")} className={secundario}>
+            Cancelar
+          </button>
+        </div>
+      </>
+    );
+  } else if (!cuentas.length) {
+    cuerpo = (
+      <p className="text-xs text-muted">
+        El portal de este cliente no tiene una cuenta de Instagram amarrada. Amárrala en Fuentes del avance del portal.
+      </p>
+    );
+  } else if (!conPermiso.length) {
+    cuerpo = (
+      <p className="text-xs text-muted">
+        {cuentas.map((x) => (x.usuario ? `@${x.usuario}` : x.nombre)).join(", ")} todavía no tiene permiso para publicar.
+        Pega un token nuevo con el permiso en Métricas → Clientes.
+      </p>
+    );
+  } else if ("error" in modo) {
+    cuerpo = <p className="text-xs text-muted">{modo.error}</p>;
+  } else {
+    cuerpo = (
+      <>
+        {conPermiso.length > 1 && (
+          <select value={cuenta} onChange={(e) => setCuenta(e.target.value)} className="text-xs self-start">
+            {conPermiso.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.usuario ? `@${x.usuario}` : x.nombre}
+              </option>
+            ))}
+          </select>
+        )}
+        <p className="text-xs text-foreground">
+          Sale como {modo.etiqueta.toLowerCase()} en {arroba}
+          {cuando ? `, el ${cuando}` : ""}.
+          {modo.modo === "historias"
+            ? " Las historias salen sin stickers ni links: Instagram no los deja poner por API."
+            : c.copy?.trim()
+              ? " El texto es el de «Resumen / Copy»."
+              : " Ojo: no tiene copy, sale sin texto."}
+        </p>
+        {!cuando && <p className="text-xs text-muted">Para programarla, ponle fecha y hora en la fila.</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={ocupado || !cuando} onClick={() => hacer("programar")} className={principal}>
+            {cuando ? `Programar para el ${cuando}` : "Programar"}
+          </button>
+          <button type="button" disabled={ocupado} onClick={() => hacer("ahora")} className={secundario}>
+            {ocupado ? "Publicando…" : "Publicar ahora"}
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div className="mt-1 flex flex-col gap-2 border-t border-border pt-3">
+      <span className="text-[11px] uppercase tracking-wider text-muted font-semibold">Publicar en Instagram</span>
+      {cuerpo}
+      {aviso && (
+        <p className="text-xs text-muted" role="status">
+          {aviso}
+        </p>
+      )}
     </div>
   );
 }

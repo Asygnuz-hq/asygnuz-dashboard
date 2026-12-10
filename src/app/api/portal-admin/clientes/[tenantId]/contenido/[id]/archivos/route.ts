@@ -2,6 +2,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAsygnuzAdmin } from "@/lib/portal/adminAuth";
 import { tenantIdValido } from "@/lib/portal/tenantId";
 import { rutasDePieza, tipoDeRuta } from "@/lib/portal/piezasArchivos";
+import { PERMISO_PUBLICAR } from "@/lib/meta/permisos";
 
 // Una hora alcanza para ver y bajar; si se vence, se vuelve a abrir el detalle.
 const VIGENCIA_SEGUNDOS = 3600;
@@ -23,7 +24,8 @@ function slug(texto: string): string {
 // Los archivos de la pieza amarrada a una publicación de la parrilla (la
 // portada y las láminas de un carrusel, en orden), con un link para verlos y
 // otro que el navegador descarga con un nombre legible. Así se pueden bajar
-// para publicar aunque se pierda el link de Drive.
+// para publicar aunque se pierda el link de Drive. También las cuentas de
+// Instagram del cliente (amarradas a su portal) para publicar desde aquí.
 export async function GET(_request: Request, { params }: { params: Promise<{ tenantId: string; id: string }> }) {
   const { tenantId, id } = await params;
   if (!tenantIdValido(tenantId) || !tenantIdValido(id)) {
@@ -42,7 +44,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
     .maybeSingle();
   if (error) return Response.json({ error: error.message }, { status: 500 });
   if (!fila) return Response.json({ error: "No encontrado." }, { status: 404 });
-  if (!fila.pieza_id) return Response.json({ archivos: [] });
+  if (!fila.pieza_id) return Response.json({ archivos: [], cuentas: [] });
+  const cuentas = await cuentasDelCliente(admin, tenantId);
 
   const { data: pieza, error: errorPieza } = await admin
     .from("portal_piezas")
@@ -52,7 +55,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
     .eq("tenant_id", tenantId)
     .maybeSingle();
   if (errorPieza) return Response.json({ error: errorPieza.message }, { status: 500 });
-  if (!pieza) return Response.json({ archivos: [] });
+  if (!pieza) return Response.json({ archivos: [], cuentas });
 
   const rutas = rutasDePieza(pieza);
   const { data: firmadas, error: errorFirma } = await admin.storage
@@ -74,5 +77,25 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
     return [{ url, descarga, nombre, tipo: tipoDeRuta(ruta) }];
   });
 
-  return Response.json({ archivos });
+  return Response.json({ archivos, cuentas });
+}
+
+// Nunca sale el token: solo si la cuenta puede publicar.
+async function cuentasDelCliente(admin: ReturnType<typeof createAdminClient>, tenantId: string) {
+  const { data: amarres } = await admin.from("portal_meta_conexiones").select("conexion_id").eq("tenant_id", tenantId);
+  const ids = (amarres ?? []).map((a) => a.conexion_id as string);
+  if (!ids.length) return [];
+  const { data } = await admin
+    .from("meta_conexiones")
+    .select("id, cliente_nombre, instagram_username, instagram_access_token, instagram_scopes")
+    .in("id", ids)
+    .order("cliente_nombre");
+  return (data ?? [])
+    .filter((c) => c.instagram_access_token)
+    .map((c) => ({
+      id: c.id as string,
+      nombre: c.cliente_nombre as string,
+      usuario: (c.instagram_username as string | null) ?? null,
+      puedePublicar: ((c.instagram_scopes as string[] | null) ?? []).includes(PERMISO_PUBLICAR),
+    }));
 }

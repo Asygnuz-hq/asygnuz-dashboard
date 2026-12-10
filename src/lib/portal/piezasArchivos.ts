@@ -59,3 +59,26 @@ export function linkSegunFormato(links: LinksDrive | null | undefined, formato: 
   const historia = (formato ?? "").toLowerCase().startsWith("historia");
   return (historia ? links["9x16"] || links["4x5"] : links["4x5"] || links["9x16"]) ?? "";
 }
+
+// Cómo se publica en Instagram una publicación de la parrilla, según su
+// formato y sus archivos. Lo usan el publicador (servidor) y la pantalla,
+// para que lo que se promete sea lo que se publica.
+export type ModoPublicacion = "foto" | "reel" | "carrusel" | "historias";
+
+export function modoPublicacion(
+  formato: string | null | undefined,
+  laminas: TipoLamina[]
+): { modo: ModoPublicacion; etiqueta: string } | { error: string } {
+  const f = (formato ?? "").toLowerCase();
+  if (!laminas.length) return { error: "La pieza no tiene archivos." };
+  if (f.startsWith("anuncio")) return { error: "Los anuncios van por pauta: no se publican en el perfil." };
+  // Cada archivo de una historia sale como una historia aparte, en orden.
+  if (f.startsWith("historia")) {
+    return { modo: "historias", etiqueta: laminas.length === 1 ? "1 historia" : `${laminas.length} historias seguidas` };
+  }
+  if (laminas.length > 1) {
+    if (laminas.length > MAXIMO_LAMINAS) return { error: `Instagram acepta hasta ${MAXIMO_LAMINAS} láminas por carrusel.` };
+    return { modo: "carrusel", etiqueta: `Carrusel de ${laminas.length} láminas` };
+  }
+  return laminas[0] === "video" ? { modo: "reel", etiqueta: "Reel" } : { modo: "foto", etiqueta: "Foto en el feed" };
+}
