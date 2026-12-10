@@ -4,7 +4,7 @@
 // Usa tokens semánticos (bg-surface, bg-surface-alt, border-border, text-foreground, text-muted)
 // para lucir impecable tanto en el portal cliente claro (.portal-light) como en portal-admin.
 
-import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import * as XLSX from "xlsx";
 import {
   CalendarBlank,
@@ -14,6 +14,7 @@ import {
   Eye,
   EyeSlash,
   FileXls,
+  ImageSquare,
   PencilSimple,
   Plus,
   Table,
@@ -42,6 +43,7 @@ import {
   iso,
   lunesDe,
   ordenar,
+  type ArchivoPublicacion,
   type Contenido,
 } from "./tipos";
 
@@ -74,6 +76,8 @@ type Props = {
   onBorrar?: (id: string) => Promise<void>;
   onImportar?: (filas: FilaImportable[], campana?: string) => Promise<void>;
   onAprobar?: (id: string, estado: "aprobado" | "cambios" | "pendiente", comentario: string) => Promise<void>;
+  // Solo gestión: los archivos de la pieza amarrada a la publicación.
+  cargarArchivos?: (id: string) => Promise<ArchivoPublicacion[]>;
 };
 
 const SIN_BORDE: CSSProperties = { background: "transparent", borderColor: "transparent" };
@@ -188,6 +192,7 @@ export default function ParrillaVista({
   onBorrar,
   onImportar,
   onAprobar,
+  cargarArchivos,
 }: Props) {
   const acento = colorAcento || "#C9A45C";
   const acentoInk = `color-mix(in srgb, ${acento} 74%, var(--foreground))`;
@@ -457,6 +462,7 @@ export default function ParrillaVista({
           guardar={guardar}
           onBorrar={editable ? onBorrar : undefined}
           onAprobar={!editable ? onAprobar : undefined}
+          cargarArchivos={cargarArchivos}
           cerrar={() => setAbierto(null)}
         />
       )}
@@ -681,6 +687,17 @@ function Fila({
             <span title="Oculta para el cliente (solo ASYGNUZ)" className="text-muted shrink-0">
               <EyeSlash size={13} />
             </span>
+          )}
+          {editable && c.pieza_id && (
+            <button
+              type="button"
+              onClick={() => abrir(c.id)}
+              title="Ver y descargar el contenido para publicar"
+              aria-label="Ver y descargar el contenido para publicar"
+              className="shrink-0 rounded-md p-0.5 text-muted hover:text-foreground cursor-pointer"
+            >
+              <ImageSquare size={15} />
+            </button>
           )}
           {guardar ? (
             <TextoCelda valor={c.titulo} guardar={g("titulo")} className="font-medium text-foreground" />
@@ -972,6 +989,7 @@ function Detalle({
   guardar,
   onBorrar,
   onAprobar,
+  cargarArchivos,
   cerrar,
 }: {
   c: Contenido;
@@ -980,6 +998,7 @@ function Detalle({
   guardar?: Props["onActualizar"];
   onBorrar?: (id: string) => Promise<void>;
   onAprobar?: Props["onAprobar"];
+  cargarArchivos?: Props["cargarArchivos"];
   cerrar: () => void;
 }) {
   const [copiado, setCopiado] = useState(false);
@@ -1158,6 +1177,8 @@ function Detalle({
           )
         )}
 
+        {cargarArchivos && c.pieza_id && <ContenidoAPublicar key={c.id} id={c.id} cargar={cargarArchivos} />}
+
         {/* Copy / Descripción ejecutiva */}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
@@ -1277,6 +1298,154 @@ function Detalle({
         )}
       </div>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- contenido para publicar
+
+// En el celular, el menú de compartir del sistema guarda las fotos y videos
+// en la galería (o los manda directo a Instagram). Solo se ofrece en pantallas
+// táctiles: en el computador, descargar es más claro. El detalle se abre con
+// un clic, así que esto nunca corre en el servidor.
+function puedeCompartirArchivos(): boolean {
+  try {
+    const prueba = new File([new Blob(["x"], { type: "image/jpeg" })], "prueba.jpg", { type: "image/jpeg" });
+    return (
+      window.matchMedia("(pointer: coarse)").matches &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare({ files: [prueba] })
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Los archivos de la pieza aprobada, para bajarlos y publicarlos a mano
+// mientras no exista la publicación automática. Se monta con key={id}: cada
+// publicación empieza sin archivos y los pide una vez.
+function ContenidoAPublicar({ id, cargar }: { id: string; cargar: (id: string) => Promise<ArchivoPublicacion[]> }) {
+  const [archivos, setArchivos] = useState<ArchivoPublicacion[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [puedeCompartir] = useState(puedeCompartirArchivos);
+
+  useEffect(() => {
+    let vigente = true;
+    cargar(id)
+      .then((a) => vigente && setArchivos(a))
+      .catch((e) => vigente && setError(e instanceof Error ? e.message : "No se pudieron cargar los archivos."));
+    return () => {
+      vigente = false;
+    };
+  }, [id, cargar]);
+
+  // Uno por uno: el navegador puede pedir permiso para varias descargas.
+  async function descargarTodo(lista: ArchivoPublicacion[]) {
+    for (const a of lista) {
+      const enlace = document.createElement("a");
+      enlace.href = a.descarga;
+      enlace.rel = "noreferrer";
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
+
+  async function guardarEnCelular(lista: ArchivoPublicacion[]) {
+    setOcupado(true);
+    setAviso(null);
+    try {
+      const files = await Promise.all(
+        lista.map(async (a) => {
+          const res = await fetch(a.url);
+          if (!res.ok) throw new Error(`No se pudo bajar ${a.nombre}.`);
+          const blob = await res.blob();
+          return new File([blob], a.nombre, { type: blob.type || (a.tipo === "video" ? "video/mp4" : "image/jpeg") });
+        })
+      );
+      await navigator.share({ files });
+    } catch (e) {
+      // Cancelar el menú de compartir no es un error.
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      setAviso("No se pudo abrir el menú de compartir. Usa los botones de descarga.");
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-surface-alt/55 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] uppercase tracking-wider text-muted font-semibold">
+          Contenido para publicar{archivos && archivos.length > 1 ? ` · ${archivos.length} archivos` : ""}
+        </span>
+        {archivos && archivos.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {puedeCompartir && (
+              <button
+                type="button"
+                disabled={ocupado}
+                onClick={() => guardarEnCelular(archivos)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3 py-1 text-xs font-semibold text-background hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              >
+                <DownloadSimple size={13} />
+                {ocupado ? "Preparando…" : "Guardar en el celular"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => descargarTodo(archivos)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold cursor-pointer ${
+                puedeCompartir
+                  ? "border border-border text-foreground hover:bg-foreground/5"
+                  : "bg-foreground text-background hover:opacity-90"
+              }`}
+            >
+              <DownloadSimple size={13} />
+              {archivos.length > 1 ? "Descargar todo" : "Descargar"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {error ? (
+        <p className="text-xs text-danger">{error}</p>
+      ) : !archivos ? (
+        <p className="text-xs text-muted">Cargando archivos…</p>
+      ) : archivos.length === 0 ? (
+        <p className="text-xs text-muted">La pieza ya no tiene archivos en el portal. Usa el link de Drive.</p>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          {archivos.map((a, k) => (
+            <div key={a.url} className="flex flex-col gap-1.5">
+              <div className="relative overflow-hidden rounded-lg border border-border bg-black/5">
+                {a.tipo === "video" ? (
+                  <video src={a.url} controls muted playsInline preload="metadata" className="aspect-[4/5] w-full object-cover" />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage, cambia cada vez
+                  <img src={a.url} alt={`Lámina ${k + 1}`} loading="lazy" className="aspect-[4/5] w-full object-cover" />
+                )}
+                {archivos.length > 1 && (
+                  <span className="absolute left-1.5 top-1.5 rounded-full bg-black/60 px-1.5 text-[10px] font-semibold text-white">
+                    {k + 1}
+                  </span>
+                )}
+              </div>
+              <a
+                href={a.descarga}
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 self-start text-[11px] text-muted hover:text-foreground"
+              >
+                <DownloadSimple size={12} /> Descargar
+              </a>
+            </div>
+          ))}
+        </div>
+      )}
+      {aviso && <p className="text-xs text-muted">{aviso}</p>}
     </div>
   );
 }

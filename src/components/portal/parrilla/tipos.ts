@@ -32,7 +32,12 @@ export type Contenido = {
   aprobacion_cliente?: (typeof ESTADOS_APROBACION)[number] | null;
   comentario_cliente?: string | null;
   aprobado_en?: string | null;
+  // Pieza aprobada en el portal de la que salió esta publicación (parrilla v4).
+  pieza_id?: string | null;
 };
+
+// Archivos de la pieza para descargar y publicar (solo gestión ASYGNUZ).
+export type ArchivoPublicacion = { url: string; descarga: string; nombre: string; tipo: "imagen" | "video" };
 
 // Campos editables → nombre que espera la API (camelCase del schema zod).
 export const CAMPO_API: Record<string, string> = {

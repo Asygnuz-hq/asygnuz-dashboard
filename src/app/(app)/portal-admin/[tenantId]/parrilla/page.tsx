@@ -1,11 +1,11 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "@phosphor-icons/react";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
 import ParrillaVista, { type FilaImportable } from "@/components/portal/parrilla/ParrillaVista";
-import { CAMPO_API, type Contenido } from "@/components/portal/parrilla/tipos";
+import { CAMPO_API, type ArchivoPublicacion, type Contenido } from "@/components/portal/parrilla/tipos";
 
 type Cliente = { id: string; nombre: string; slug: string; color_acento?: string | null };
 
@@ -85,6 +85,12 @@ export default function ParrillaAdminPage({ params }: { params: Promise<{ tenant
     setContenido((prev) => [...prev, ...(data.insertados ?? [])]);
   }
 
+  const cargarArchivos = useCallback(
+    async (id: string): Promise<ArchivoPublicacion[]> =>
+      (await api(`/api/portal-admin/clientes/${tenantId}/contenido/${id}/archivos`)).archivos ?? [],
+    [tenantId]
+  );
+
   async function borrar(id: string) {
     await api(`/api/portal-admin/clientes/${tenantId}/contenido/${id}`, { method: "DELETE" });
     setContenido((prev) => prev.filter((c) => c.id !== id));
@@ -123,6 +129,7 @@ export default function ParrillaAdminPage({ params }: { params: Promise<{ tenant
         onAgregar={agregar}
         onImportar={importar}
         onBorrar={borrar}
+        cargarArchivos={cargarArchivos}
       />
     </div>
   );
