@@ -64,6 +64,16 @@ export default function PiezasClientePage() {
   const [borradores, setBorradores] = useState<Record<string, string>>({});
   const [ampliada, setAmpliada] = useState<Pieza | null>(null);
 
+  // En el computador, Escape cierra la foto ampliada.
+  useEffect(() => {
+    if (!ampliada) return;
+    function tecla(e: KeyboardEvent) {
+      if (e.key === "Escape") setAmpliada(null);
+    }
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [ampliada]);
+
   // Selección múltiple: el cliente marca varias y decide una sola vez.
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [destinosLote, setDestinosLote] = useState<Set<DestinoPieza>>(new Set());
@@ -563,7 +573,9 @@ export default function PiezasClientePage() {
             type="button"
             onClick={() => setAmpliada(null)}
             aria-label="Cerrar"
-            className="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-white/15 text-lg text-white"
+            // z-10: la foto ampliada ocupa toda la pantalla y va después en el
+            // DOM; sin esto quedaba encima de la X y el toque no le llegaba.
+            className="absolute right-4 top-4 z-10 grid h-10 w-10 place-items-center rounded-full bg-white/15 text-lg text-white hover:bg-white/25"
           >
             ✕
           </button>

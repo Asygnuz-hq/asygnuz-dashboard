@@ -63,8 +63,9 @@ export function MediaPieza({
     // span y no div: en la pantalla del cliente la miniatura va dentro de un botón.
     <span
       className={grande ? "relative flex h-full w-full items-center justify-center" : "relative block h-full w-full"}
-      // En la ampliada, tocar la foto o los controles del video no la cierra.
-      onClick={grande ? (e) => e.stopPropagation() : undefined}
+      // En la ampliada, tocar la foto o los controles del video no la cierra;
+      // tocar el fondo vacío alrededor sí (el clic sigue hasta el diálogo).
+      onClick={grande ? (e) => e.target !== e.currentTarget && e.stopPropagation() : undefined}
     >
       {actual.tipo === "video" ? (
         <video
