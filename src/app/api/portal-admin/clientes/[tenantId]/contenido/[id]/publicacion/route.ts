@@ -3,7 +3,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAsygnuzAdmin } from "@/lib/portal/adminAuth";
 import { tenantIdValido } from "@/lib/portal/tenantId";
 import { bodyValido } from "@/lib/api/validarBody";
-import { destinosPublicacion, modoPublicacion, rutasDePieza, tipoDeRuta } from "@/lib/portal/piezasArchivos";
+import {
+  destinosPublicacion,
+  formatoParaPublicar,
+  modoPublicacion,
+  rutasDePieza,
+  tipoDeRuta,
+} from "@/lib/portal/piezasArchivos";
 import { PERMISO_PUBLICAR } from "@/lib/meta/permisos";
 import {
   momentoDePublicacion,
@@ -117,7 +123,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ten
     .maybeSingle();
   if (!pieza) return Response.json({ error: "La pieza de esta publicación ya no existe en el portal." }, { status: 409 });
   const laminas = rutasDePieza(pieza).map(tipoDeRuta);
-  let formato = fila.tipo as string | null;
+  // Sin destino elegido: Formato, o Uso si dice «Historias».
+  let formato = formatoParaPublicar(fila.tipo as string | null, fila.uso as string | null);
   if (destino) {
     const elegido = destinosPublicacion(laminas).find((d) => d.modo === destino);
     if (!elegido) {

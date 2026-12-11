@@ -83,6 +83,17 @@ export function modoPublicacion(
   return laminas[0] === "video" ? { modo: "reel", etiqueta: "Reel" } : { modo: "foto", etiqueta: "Foto en el feed" };
 }
 
+// La columna Uso también dice dónde sale: una fila con Formato «Carrusel» y
+// Uso «Historias» es un set de historias, no un carrusel del feed. Si Uso
+// dice historias y Formato no, manda Uso.
+export function formatoParaPublicar(
+  formato: string | null | undefined,
+  uso: string | null | undefined
+): string | null {
+  if (/historia/i.test(uso ?? "") && !/historia/i.test(formato ?? "")) return "Historia";
+  return formato ?? null;
+}
+
 // Dónde puede salir una pieza según sus archivos, para elegirlo al publicar.
 // `formato` es como queda en la columna Formato de la parrilla (catálogo
 // FORMATOS), que es lo que después lee modoPublicacion.

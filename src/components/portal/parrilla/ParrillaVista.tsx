@@ -50,7 +50,7 @@ import {
   type CuentaInstagram,
   type DestinoElegido,
 } from "./tipos";
-import { destinosPublicacion, modoPublicacion } from "@/lib/portal/piezasArchivos";
+import { destinosPublicacion, formatoParaPublicar, modoPublicacion } from "@/lib/portal/piezasArchivos";
 
 export type FilaImportable = {
   titulo: string;
@@ -1508,9 +1508,13 @@ function PublicarInstagram({
   const laminas = archivos.map((a) => a.tipo);
   const destinos = destinosPublicacion(laminas);
   const actual = modoPublicacion(c.tipo, laminas);
-  // Por defecto, lo que dice la columna Formato si sirve; si no, la primera opción.
+  // Por defecto, lo que dicen las columnas Formato y Uso (Uso «Historias»
+  // manda) si sirve; si no, la primera opción.
+  const sugerido = modoPublicacion(formatoParaPublicar(c.tipo, c.uso), laminas);
+  const usoHistorias = /historia/i.test(c.uso ?? "");
   const [destino, setDestino] = useState<DestinoElegido | null>(
-    (!("error" in actual) && destinos.some((d) => d.modo === actual.modo) ? actual.modo : destinos[0]?.modo) ?? null
+    (!("error" in sugerido) && destinos.some((d) => d.modo === sugerido.modo) ? sugerido.modo : destinos[0]?.modo) ??
+      null
   );
   const elegido = destinos.find((d) => d.modo === destino);
   // Una vez programada o publicada, manda lo que quedó en la fila.
@@ -1633,6 +1637,9 @@ function PublicarInstagram({
           </div>
           {laminas.length === 1 && laminas[0] === "imagen" && (
             <p className="text-[11px] text-muted">Para que salga como reel, sube la pieza en video (con la música ya puesta).</p>
+          )}
+          {usoHistorias && destino !== "historias" && (
+            <p className="text-[11px] text-danger">Ojo: la columna Uso dice «Historias», pero no está elegida la opción de historias.</p>
           )}
         </div>
         {conPermiso.length > 1 && (
