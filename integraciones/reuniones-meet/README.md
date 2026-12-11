@@ -1,20 +1,19 @@
 # Reuniones → Aprobaciones
 
-Solo se procesa lo que entra a la carpeta compartida **Reuniones ASYGNUZ** (de juanmari838@gmail.com). Nadie expone sus reuniones personales.
+Solo se procesa lo que entra a la carpeta compartida **Reuniones ASYGNUZ** (de juan.marin@asygnuz.com). Nadie expone sus reuniones personales.
 
-- **Cuenta de reuniones (automático):** una cuenta que se usa solo para reuniones de trabajo. Manuel agenda y manda desde ahí el link de toda reunión de ASYGNUZ. En esa cuenta el script copia solo sus Notas de Gemini a la carpeta. Necesita Gemini (Google AI Pro o Workspace con Gemini).
+- **Cuenta de reuniones (automático):** una cuenta que se usa solo para reuniones de trabajo. El script copia sus Notas de Gemini a la carpeta. Necesita Gemini (Workspace con Gemini o Google AI Pro).
 - **Cualquier otra reunión de trabajo (manual):** quien tenga las notas las arrastra a la carpeta: Notas de Gemini (moverlas, copiarlas o "Agregar acceso directo") o una transcripción de Fathom, Zoom, .txt, .vtt, .srt, .md.
-- **Envío al dashboard:** solo la cuenta dueña de la carpeta. Revisa cada 5 minutos todo lo que hay en la carpeta y manda lo que no ha enviado. Se identifica con su token de Google; el dashboard solo acepta las cuentas de `REUNIONES_GOOGLE_EMAILS` en Vercel.
+- **Envío al dashboard:** solo la cuenta dueña de la carpeta (`DUENO` en `Codigo.gs`). Revisa cada 5 minutos todo lo que hay en la carpeta y manda lo que no ha enviado. Se identifica con su token de Google; el dashboard solo acepta las cuentas de `REUNIONES_GOOGLE_EMAILS` en Vercel (hoy: juanmari838@gmail.com y juan.marin@asygnuz.com).
 
 ## Instalar
 
 Es un solo proyecto de Apps Script compartido. Cada persona guarda su propio avance.
 
-1. **JM (dueño de la carpeta):** en el proyecto, elige `instalar` → Ejecutar → Permitir. Crea la carpeta y empieza a mandar lo que entre.
-2. JM comparte la carpeta y el proyecto como **Editor** con la cuenta de reuniones.
-3. **Cuenta de reuniones:** abre el proyecto, elige `instalarCuentaDeReuniones` → Ejecutar → Permitir.
+1. **JM, en juan.marin@asygnuz.com:** esa cuenta es de trabajo, así que es a la vez la dueña de la carpeta y una cuenta de reuniones. En el proyecto elige `instalarCuentaDeReuniones` → Ejecutar → Permitir. Crea la carpeta, copia sus Notas de Gemini y manda todo al dashboard.
+2. **Otra cuenta @asygnuz.com que agende reuniones (opcional):** JM le comparte la carpeta y el proyecto como **Editor**; esa persona abre el proyecto y ejecuta `instalarCuentaDeReuniones`.
 
-Si la configuración de Google lo pide: Configuración avanzada → Ir a Reuniones al dashboard → Permitir.
+Si la configuración de Google lo pide: Configuración avanzada → Ir a Reuniones al dashboard → Permitir. Si dice "Esta app está bloqueada", hay que permitir el proyecto en la consola de administración de Google Workspace.
 
 ## En cada reunión de trabajo
 

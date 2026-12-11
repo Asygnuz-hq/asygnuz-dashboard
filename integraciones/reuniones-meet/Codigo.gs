@@ -1,6 +1,7 @@
 // Reuniones de ASYGNUZ → Aprobaciones del dashboard.
 //
-// Todo pasa por UNA carpeta compartida, "Reuniones ASYGNUZ", de la cuenta de JM.
+// Todo pasa por UNA carpeta compartida, "Reuniones ASYGNUZ", de la cuenta de
+// trabajo de JM (juan.marin@asygnuz.com).
 // Solo se procesa lo que entra a esa carpeta: nadie expone sus reuniones
 // personales.
 //  - La CUENTA DE REUNIONES (la que agenda y manda el link de toda reunión de
@@ -20,7 +21,7 @@
 
 const DASHBOARD = "https://app.asygnuz.com/api/reuniones/ingresar";
 const CARPETA = "Reuniones ASYGNUZ";
-const DUENO = "juanmari838@gmail.com";
+const DUENO = "juan.marin@asygnuz.com";
 const TITULOS_GEMINI = ["Notas de Gemini", "Notes by Gemini", "Gemini notes", "Transcript", "Transcripción"];
 // Meet sigue escribiendo el documento unos minutos después de la reunión.
 const REPOSO_MS = 10 * 60 * 1000;
