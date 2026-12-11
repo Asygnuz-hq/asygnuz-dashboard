@@ -54,7 +54,7 @@ export default function ParrillaAdminPage({ params }: { params: Promise<{ tenant
         method: "PUT",
         body: JSON.stringify({ [CAMPO_API[campo]]: valor }),
       });
-      setContenido((prev) => prev.map((c) => (c.id === id ? data.contenido : c)));
+      setContenido((prev) => prev.map((c) => (c.id === id ? { ...c, ...data.contenido } : c)));
       setMessage(null);
     } catch (err) {
       setContenido(antes);
@@ -107,7 +107,7 @@ export default function ParrillaAdminPage({ params }: { params: Promise<{ tenant
         method: "POST",
         body: JSON.stringify({ accion, conexionId, destino }),
       });
-      if (data.contenido) setContenido((prev) => prev.map((c) => (c.id === id ? data.contenido : c)));
+      if (data.contenido) setContenido((prev) => prev.map((c) => (c.id === id ? { ...c, ...data.contenido } : c)));
       const r = data.resultado as { estado: string; error?: string } | undefined;
       if (r?.estado === "publicada") return "Publicada en Instagram.";
       if (r?.estado === "procesando") return "Instagram la está procesando: queda publicada en unos minutos.";

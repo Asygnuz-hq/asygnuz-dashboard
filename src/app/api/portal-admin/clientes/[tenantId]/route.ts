@@ -32,6 +32,23 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
   if (!tenant.data) return Response.json({ error: "Cliente no encontrado." }, { status: 404 });
   const { modulos_habilitados: modulos, ...cliente } = tenant.data;
 
+  // Para qué aprobó el cliente cada pieza que pasó a la parrilla: la pieza
+  // sale de la pantalla de aprobación al pasar, y sin esto se perdía de vista.
+  const filas = contenido.data ?? [];
+  const piezaIds = [...new Set(filas.map((c) => c.pieza_id as string | null | undefined).filter(Boolean))] as string[];
+  const destinosPorPieza = new Map<string, string[]>();
+  if (piezaIds.length) {
+    const { data: piezas } = await admin
+      .from("portal_piezas")
+      .select("id, destinos")
+      .eq("tenant_id", tenantId)
+      .in("id", piezaIds);
+    (piezas ?? []).forEach((p) => destinosPorPieza.set(p.id as string, (p.destinos as string[] | null) ?? []));
+  }
+  const contenidoConDestinos = filas.map((c) =>
+    c.pieza_id ? { ...c, aprobada_para: destinosPorPieza.get(c.pieza_id as string) ?? [] } : c
+  );
+
   return Response.json({
     cliente: {
       ...cliente,
@@ -41,7 +58,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ten
     enlaces: enlaces.data ?? [],
     reuniones: reuniones.data ?? [],
     archivos: archivos.data ?? [],
-    contenido: contenido.data ?? [],
+    contenido: contenidoConDestinos,
     pilares: pilares.data ?? [],
     hojas: hojas.data ?? [],
   });

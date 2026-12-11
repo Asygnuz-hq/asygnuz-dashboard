@@ -34,6 +34,9 @@ export type Contenido = {
   aprobado_en?: string | null;
   // Pieza aprobada en el portal de la que salió esta publicación (parrilla v4).
   pieza_id?: string | null;
+  // Para qué aprobó el cliente esa pieza (feed, historia, pauta). No es
+  // columna de la parrilla: la agrega la API de gestión desde portal_piezas.
+  aprobada_para?: string[] | null;
   // Publicación automática en Instagram (schema-publicacion-instagram.sql).
   publicar_conexion_id?: string | null;
   publicacion_estado?: "programada" | "procesando" | "publicada" | "error" | null;

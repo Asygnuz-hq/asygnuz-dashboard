@@ -27,9 +27,27 @@ import { ESTADOS_CONTENIDO } from "@/lib/portal/schemas";
 import {
   APROBACION_COLOR,
   APROBACION_LABEL,
+  DESTINO_PIEZA_LABEL,
   ESTADO_COLOR,
   ESTADO_LABEL,
 } from "@/components/portal/TarjetaSeccion";
+
+// "feed, historia" → "Feed · Historia": para qué aprobó el cliente la pieza.
+function textoAprobadaPara(destinos: string[] | null | undefined): string {
+  return (destinos ?? []).map((d) => DESTINO_PIEZA_LABEL[d] ?? d).join(" · ");
+}
+
+// Dónde va a salir la fila según Uso y Formato, en los mismos términos en que
+// aprueba el cliente (feed, historia, pauta). Una historia orgánica no es feed.
+function destinosDeFila(c: Contenido): string[] {
+  const uso = (c.uso ?? "").toLowerCase();
+  const tipo = (c.tipo ?? "").toLowerCase();
+  const d = new Set<string>();
+  if (uso.includes("historia") || tipo.includes("historia")) d.add("historia");
+  if (uso.includes("pauta") || tipo.includes("anuncio")) d.add("pauta");
+  if (!d.has("historia") && (/org[aá]nico/.test(uso) || d.size === 0)) d.add("feed");
+  return Array.from(d);
+}
 import {
   CANALES,
   FORMATOS,
@@ -285,6 +303,7 @@ export default function ParrillaVista({
       Hora: c.hora ?? "",
       Estado: ESTADO_LABEL[c.estado] ?? c.estado,
       Aprobación: APROBACION_LABEL[c.aprobacion_cliente ?? "pendiente"] ?? "",
+      ...(editable ? { "Aprobada para": textoAprobadaPara(c.aprobada_para) } : {}),
       Pilar: c.pilar ?? "",
       Procedimiento: c.procedimiento ?? "",
       Formato: c.tipo ?? "",
@@ -681,6 +700,11 @@ function Fila({
         >
           {APROBACION_LABEL[estadoAprob] ?? estadoAprob}
         </button>
+        {editable && (c.aprobada_para ?? []).length > 0 && (
+          <span className="mt-1 block text-[10px] text-muted" title="Para qué la aprobó el cliente en el portal">
+            para {textoAprobadaPara(c.aprobada_para)}
+          </span>
+        )}
       </td>
       {editable && (
         <td className="px-3.5 py-2.5">
@@ -1080,6 +1104,9 @@ function Detalle({
           </button>
         </div>
 
+        {/* Para qué aprobó el cliente la pieza en el portal (solo gestión) */}
+        {editable && c.pieza_id && <AprobadaPara c={c} />}
+
         {/* Controles de campaña, duración y visibilidad (solo admin) */}
         {guardar && (
           <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-border bg-surface-alt/60 p-3.5">
@@ -1322,6 +1349,39 @@ function Detalle({
   );
 }
 
+// ---------------------------------------------------------------- aprobada para
+
+// Para qué aprobó el cliente la pieza en el portal. La pieza sale de la
+// pantalla de aprobación al pasar a la parrilla, así que acá es donde se ve.
+function AprobadaPara({ c }: { c: Contenido }) {
+  const aprobada = c.aprobada_para ?? [];
+  const faltan = aprobada.length ? destinosDeFila(c).filter((d) => !aprobada.includes(d)) : [];
+  return (
+    <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-surface-alt/55 px-4 py-3 text-xs">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-semibold text-foreground">El cliente la aprobó para:</span>
+        {aprobada.length ? (
+          aprobada.map((d) => (
+            <span
+              key={d}
+              className="rounded-full border border-success px-2 py-0.5 text-[11px] font-semibold text-success"
+            >
+              {DESTINO_PIEZA_LABEL[d] ?? d}
+            </span>
+          ))
+        ) : (
+          <span className="text-muted">no quedó registrado en la pieza.</span>
+        )}
+      </div>
+      {faltan.length > 0 && (
+        <p className="text-danger">
+          Ojo: esta fila sale como {textoAprobadaPara(faltan)} y el cliente no la aprobó para eso.
+        </p>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- contenido para publicar
 
 // En el celular, el menú de compartir del sistema guarda las fotos y videos
@@ -1341,6 +1401,24 @@ function puedeCompartirArchivos(): boolean {
   }
 }
 
+// Guarda un archivo que ya está en memoria. Con un blob del mismo origen el
+// navegador sí respeta el nombre y no abre la imagen en vez de bajarla.
+function guardarBlob(blob: Blob, nombre: string) {
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = nombre;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+// "2026-12-11-black-friday-3.jpg" → "2026-12-11-black-friday": nombre del zip.
+function nombreDelLote(lista: ArchivoPublicacion[]): string {
+  return (lista[0]?.nombre ?? "pieza").replace(/-\d+\.[a-z0-9]+$/i, "").replace(/\.[a-z0-9]+$/i, "") || "pieza";
+}
+
 // Los archivos de la pieza aprobada, para bajarlos y publicarlos a mano, y
 // la publicación automática en Instagram. Se monta con key={c.id}: cada
 // publicación empieza sin archivos y los pide una vez.
@@ -1357,9 +1435,12 @@ function ContenidoAPublicar({
   const [archivos, setArchivos] = useState<ArchivoPublicacion[] | null>(null);
   const [cuentas, setCuentas] = useState<CuentaInstagram[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [ocupado, setOcupado] = useState(false);
+  // Qué se está bajando: "todo", "celular" o el nombre de un archivo.
+  const [ocupado, setOcupado] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [puedeCompartir] = useState(puedeCompartirArchivos);
+  // En el celular: los archivos ya bajados, listos para el menú de compartir.
+  const [listos, setListos] = useState<File[] | null>(null);
 
   useEffect(() => {
     let vigente = true;
@@ -1375,39 +1456,97 @@ function ContenidoAPublicar({
     };
   }, [id, cargar]);
 
-  // Uno por uno: el navegador puede pedir permiso para varias descargas.
-  async function descargarTodo(lista: ArchivoPublicacion[]) {
-    for (const a of lista) {
-      const enlace = document.createElement("a");
-      enlace.href = a.descarga;
-      enlace.rel = "noreferrer";
-      document.body.appendChild(enlace);
-      enlace.click();
-      enlace.remove();
-      await new Promise((r) => setTimeout(r, 700));
+  // Baja los archivos a memoria. El link firmado dura una hora: si el detalle
+  // lleva más tiempo abierto, pide links nuevos y reintenta una vez.
+  async function bajar(lista: ArchivoPublicacion[]): Promise<File[]> {
+    const aFile = async (a: ArchivoPublicacion) => {
+      const res = await fetch(a.url);
+      if (!res.ok) throw new Error(`No se pudo bajar ${a.nombre}.`);
+      const blob = await res.blob();
+      return new File([blob], a.nombre, { type: blob.type || (a.tipo === "video" ? "video/mp4" : "image/jpeg") });
+    };
+    try {
+      return await Promise.all(lista.map(aFile));
+    } catch {
+      const nuevos = (await cargar(id)).archivos;
+      setArchivos(nuevos);
+      const frescos = lista.map((a) => nuevos.find((n) => n.nombre === a.nombre));
+      if (frescos.some((f) => !f)) throw new Error("Los archivos de la pieza cambiaron. Cierra y vuelve a abrir el detalle.");
+      return Promise.all((frescos as ArchivoPublicacion[]).map(aFile));
     }
   }
 
-  async function guardarEnCelular(lista: ArchivoPublicacion[]) {
-    setOcupado(true);
+  async function descargarUno(a: ArchivoPublicacion) {
+    setOcupado(a.nombre);
     setAviso(null);
     try {
-      const files = await Promise.all(
-        lista.map(async (a) => {
-          const res = await fetch(a.url);
-          if (!res.ok) throw new Error(`No se pudo bajar ${a.nombre}.`);
-          const blob = await res.blob();
-          return new File([blob], a.nombre, { type: blob.type || (a.tipo === "video" ? "video/mp4" : "image/jpeg") });
-        })
-      );
+      const [archivo] = await bajar([a]);
+      guardarBlob(archivo, a.nombre);
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : "No se pudo descargar.");
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  // Varios archivos van en un solo .zip: el navegador bloquea las descargas
+  // automáticas seguidas y solo bajaba el primero.
+  async function descargarTodo(lista: ArchivoPublicacion[]) {
+    if (lista.length === 1) return descargarUno(lista[0]);
+    setOcupado("todo");
+    setAviso(null);
+    try {
+      const files = await bajar(lista);
+      const { zipSync } = await import("fflate");
+      const entradas: Record<string, [Uint8Array, { level: 0 }]> = {};
+      for (const f of files) entradas[f.name] = [new Uint8Array(await f.arrayBuffer()), { level: 0 }];
+      // level 0: fotos y videos ya vienen comprimidos; así el zip sale al instante.
+      const zip = zipSync(entradas);
+      guardarBlob(new Blob([zip as Uint8Array<ArrayBuffer>], { type: "application/zip" }), `${nombreDelLote(lista)}.zip`);
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : "No se pudo armar la descarga.");
+    } finally {
+      setOcupado(null);
+    }
+  }
+
+  // El menú de compartir solo abre pegado al toque del usuario: en iPhone,
+  // si antes se esperó la descarga, lo bloquea. Por eso el primer toque baja
+  // los archivos e intenta abrirlo; si el sistema no deja, quedan listos y el
+  // segundo toque lo abre al instante.
+  async function compartir(files: File[]) {
+    try {
+      if (!navigator.canShare({ files })) {
+        setAviso("Este celular no deja compartir estos archivos juntos. Usa los botones de descarga.");
+        return;
+      }
       await navigator.share({ files });
     } catch (e) {
       // Cancelar el menú de compartir no es un error.
       if (e instanceof DOMException && e.name === "AbortError") return;
+      if (e instanceof DOMException && e.name === "NotAllowedError") {
+        setAviso("Listo: toca «Guardar en el celular» otra vez.");
+        return;
+      }
       setAviso("No se pudo abrir el menú de compartir. Usa los botones de descarga.");
-    } finally {
-      setOcupado(false);
     }
+  }
+
+  async function guardarEnCelular(lista: ArchivoPublicacion[]) {
+    setAviso(null);
+    if (listos) return compartir(listos);
+    setOcupado("celular");
+    let files: File[];
+    try {
+      files = await bajar(lista);
+      setListos(files);
+    } catch (e) {
+      setAviso(e instanceof Error ? e.message : "No se pudieron bajar los archivos.");
+      return;
+    } finally {
+      setOcupado(null);
+    }
+    await compartir(files);
   }
 
   return (
@@ -1418,29 +1557,31 @@ function ContenidoAPublicar({
         </span>
         {archivos && archivos.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {puedeCompartir && (
+            {puedeCompartir ? (
               <button
                 type="button"
-                disabled={ocupado}
+                disabled={ocupado !== null}
                 onClick={() => guardarEnCelular(archivos)}
                 className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3 py-1 text-xs font-semibold text-background hover:opacity-90 disabled:opacity-50 cursor-pointer"
               >
                 <DownloadSimple size={13} />
-                {ocupado ? "Preparando…" : "Guardar en el celular"}
+                {ocupado === "celular" ? "Preparando…" : "Guardar en el celular"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={ocupado !== null}
+                onClick={() => descargarTodo(archivos)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3 py-1 text-xs font-semibold text-background hover:opacity-90 disabled:opacity-50 cursor-pointer"
+              >
+                <DownloadSimple size={13} />
+                {ocupado === "todo"
+                  ? "Preparando…"
+                  : archivos.length > 1
+                    ? "Descargar todo (.zip)"
+                    : "Descargar"}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => descargarTodo(archivos)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold cursor-pointer ${
-                puedeCompartir
-                  ? "border border-border text-foreground hover:bg-foreground/5"
-                  : "bg-foreground text-background hover:opacity-90"
-              }`}
-            >
-              <DownloadSimple size={13} />
-              {archivos.length > 1 ? "Descargar todo" : "Descargar"}
-            </button>
           </div>
         )}
       </div>
@@ -1454,7 +1595,7 @@ function ContenidoAPublicar({
       ) : (
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           {archivos.map((a, k) => (
-            <div key={a.url} className="flex flex-col gap-1.5">
+            <div key={a.nombre} className="flex flex-col gap-1.5">
               <div className="relative overflow-hidden rounded-lg border border-border bg-black/5">
                 {a.tipo === "video" ? (
                   <video src={a.url} controls muted playsInline preload="metadata" className="aspect-[4/5] w-full object-cover" />
@@ -1468,13 +1609,14 @@ function ContenidoAPublicar({
                   </span>
                 )}
               </div>
-              <a
-                href={a.descarga}
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 self-start text-[11px] text-muted hover:text-foreground"
+              <button
+                type="button"
+                disabled={ocupado !== null}
+                onClick={() => descargarUno(a)}
+                className="inline-flex items-center gap-1 self-start text-[11px] text-muted hover:text-foreground disabled:opacity-50 cursor-pointer"
               >
-                <DownloadSimple size={12} /> Descargar
-              </a>
+                <DownloadSimple size={12} /> {ocupado === a.nombre ? "Bajando…" : "Descargar"}
+              </button>
             </div>
           ))}
         </div>
