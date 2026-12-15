@@ -16,6 +16,7 @@ import { MediaPieza, type Lamina } from "@/components/portal/MediaPieza";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
 import { ESTADOS_PIEZA, FASES_PIEZA, DESTINOS_PIEZA } from "@/lib/portal/schemas";
 import { rutasDePieza, tipoDeRuta } from "@/lib/portal/piezasArchivos";
+import { useFirmasVigentes } from "@/lib/portal/useFirmasVigentes";
 
 type EstadoPieza = (typeof ESTADOS_PIEZA)[number];
 type FasePieza = (typeof FASES_PIEZA)[number];
@@ -42,6 +43,29 @@ type Pieza = {
 };
 
 type Filtro = { tipo: "estado"; valor: EstadoPieza } | { tipo: "destino"; valor: DestinoPieza } | null;
+
+// Una URL firmada por archivo (portada y láminas). null si Storage falla.
+async function firmarPiezas(
+  lista: Pieza[],
+): Promise<{ urls: Record<string, string>; laminas: Record<string, Lamina[]> } | null> {
+  if (!lista.length) return null;
+  const rutas = lista.flatMap((p) => rutasDePieza(p));
+  const { data: firmadas, error } = await createClient()
+    .storage.from("portal-archivos")
+    .createSignedUrls(rutas, 3600);
+  if (error || !firmadas) return null;
+  // createSignedUrls devuelve en el mismo orden en que se pidió.
+  const urls: Record<string, string> = {};
+  const laminas: Record<string, Lamina[]> = {};
+  let k = 0;
+  lista.forEach((p) => {
+    laminas[p.id] = rutasDePieza(p)
+      .map((ruta) => ({ url: firmadas[k++]?.signedUrl ?? "", tipo: tipoDeRuta(ruta) }))
+      .filter((l) => l.url);
+    if (laminas[p.id][0]) urls[p.id] = laminas[p.id][0].url;
+  });
+  return { urls, laminas };
+}
 
 function formatearFecha(f: string | null) {
   if (!f) return null;
@@ -78,6 +102,16 @@ export default function PiezasClientePage() {
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [destinosLote, setDestinosLote] = useState<Set<DestinoPieza>>(new Set());
 
+  // Las URL firmadas vencen en 1 hora: se renuevan al volver a la pestaña, al
+  // ampliar una pieza o cuando un archivo no carga (ver useFirmasVigentes).
+  const { marcarFirmado, renovarSiVencio, alFallarArchivo } = useFirmasVigentes(async () => {
+    const firmas = await firmarPiezas(piezas);
+    // Si la renovación falla se quedan las URL de antes: mejor eso que vaciar.
+    if (!firmas) return;
+    setUrls(firmas.urls);
+    setLaminas(firmas.laminas);
+  });
+
   useEffect(() => {
     async function cargar() {
       const supabase = createClient();
@@ -92,26 +126,25 @@ export default function PiezasClientePage() {
       const lista = ((data ?? []) as Pieza[]).filter((p) => !p.archivada_en);
       setPiezas(lista);
 
-      if (lista.length) {
-        const rutas = lista.flatMap((p) => rutasDePieza(p));
-        const { data: firmadas } = await supabase.storage.from("portal-archivos").createSignedUrls(rutas, 3600);
-        // createSignedUrls devuelve en el mismo orden en que se pidió.
-        const mapa: Record<string, string> = {};
-        const porPieza: Record<string, Lamina[]> = {};
-        let k = 0;
-        lista.forEach((p) => {
-          porPieza[p.id] = rutasDePieza(p)
-            .map((ruta) => ({ url: firmadas?.[k++]?.signedUrl ?? "", tipo: tipoDeRuta(ruta) }))
-            .filter((l) => l.url);
-          if (porPieza[p.id][0]) mapa[p.id] = porPieza[p.id][0].url;
-        });
-        setUrls(mapa);
-        setLaminas(porPieza);
+      const firmas = await firmarPiezas(lista);
+      if (firmas) {
+        setUrls(firmas.urls);
+        setLaminas(firmas.laminas);
+        marcarFirmado();
       }
       setLoading(false);
     }
     cargar();
-  }, []);
+  }, [marcarFirmado]);
+
+  // Ampliar con la URL vencida dejaba el video en 0:00: primero se renueva.
+  const ampliar = useCallback(
+    async (p: Pieza) => {
+      await renovarSiVencio();
+      setAmpliada(p);
+    },
+    [renovarSiVencio],
+  );
 
   // Una sola función para escribir: la usan el lote y los botones de la fila.
   const guardar = useCallback(
@@ -371,7 +404,7 @@ export default function PiezasClientePage() {
                         {/* La pieza, embebida en la propia línea */}
                         <button
                           type="button"
-                          onClick={() => setAmpliada(p)}
+                          onClick={() => void ampliar(p)}
                           className="relative h-[130px] w-[150px] shrink-0 cursor-zoom-in overflow-hidden rounded-lg bg-surface-alt sm:h-[160px] sm:w-[190px]"
                           aria-label={`Ampliar ${p.titulo}`}
                         >
@@ -380,6 +413,7 @@ export default function PiezasClientePage() {
                               laminas={laminas[p.id] ?? [{ url, tipo: p.tipo === "video" ? "video" : "imagen" }]}
                               titulo={p.titulo}
                               variante="miniatura"
+                              alFallar={alFallarArchivo}
                             />
                           ) : (
                             <span className="absolute inset-0 grid place-items-center px-2 text-center text-[11px] text-muted">
@@ -587,6 +621,7 @@ export default function PiezasClientePage() {
             }
             titulo={ampliada.titulo}
             variante="grande"
+            alFallar={alFallarArchivo}
           />
         </div>
       )}

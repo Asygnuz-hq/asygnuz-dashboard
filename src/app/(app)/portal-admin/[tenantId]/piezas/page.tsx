@@ -15,6 +15,7 @@ import {
 } from "@/components/portal/TarjetaSeccion";
 import { FORMATOS, diaCorto, fechaCorta, horaCorta } from "@/components/portal/parrilla/tipos";
 import { MediaPieza, type Lamina } from "@/components/portal/MediaPieza";
+import { useFirmasVigentes } from "@/lib/portal/useFirmasVigentes";
 import { FUENTE_DISPLAY } from "@/lib/portal/fuente";
 import { ESTADOS_PIEZA, FASES_PIEZA } from "@/lib/portal/schemas";
 import {
@@ -154,6 +155,14 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
   }, [porSubir]);
   useEffect(() => () => porSubirRef.current.forEach((p) => URL.revokeObjectURL(p.vista)), []);
 
+  // Las URL firmadas vencen en 1 hora: se renuevan al volver a la pestaña o
+  // cuando un archivo no carga. Solo URLs: no pisa lo que se esté editando.
+  const { marcarFirmado, alFallarArchivo } = useFirmasVigentes(async () => {
+    const lista = await api(`/api/portal-admin/clientes/${tenantId}/piezas`);
+    setUrls(lista.urls);
+    setLaminas(lista.laminas ?? {});
+  });
+
   async function cargar() {
     try {
       const [ficha, lista] = await Promise.all([
@@ -164,6 +173,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
       setPiezas(lista.piezas);
       setUrls(lista.urls);
       setLaminas(lista.laminas ?? {});
+      marcarFirmado();
       setParrilla(lista.parrilla ?? {});
       setParrillaActiva(lista.parrillaActiva !== false);
     } catch (err) {
@@ -318,6 +328,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
       if (lista) {
         setUrls(lista.urls);
         setLaminas(lista.laminas ?? {});
+        marcarFirmado();
       }
     }
     setProgreso(null);
@@ -836,7 +847,7 @@ export default function PiezasAdminPage({ params }: { params: Promise<{ tenantId
                     >
                       <div className="relative h-[150px] w-[112px] shrink-0 overflow-hidden rounded-lg bg-surface-alt">
                         {urls[p.id] ? (
-                          <MediaPieza laminas={laminasDe(p)} titulo={p.titulo} variante="tarjeta" />
+                          <MediaPieza laminas={laminasDe(p)} titulo={p.titulo} variante="tarjeta" alFallar={alFallarArchivo} />
                         ) : (
                           <span className="absolute inset-0 grid place-items-center px-2 text-center text-[11px] text-muted">
                             Sin vista previa

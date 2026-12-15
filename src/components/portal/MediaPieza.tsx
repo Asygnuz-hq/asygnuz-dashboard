@@ -21,10 +21,14 @@ export function MediaPieza({
   laminas,
   titulo,
   variante,
+  alFallar,
 }: {
   laminas: Lamina[];
   titulo: string;
   variante: Variante;
+  // El archivo no cargó (casi siempre: la URL firmada venció). La pantalla
+  // pide URLs nuevas; como el key es la URL, el archivo se vuelve a montar.
+  alFallar?: () => void;
 }) {
   const [indice, setIndice] = useState(0);
   const n = laminas.length;
@@ -78,10 +82,11 @@ export function MediaPieza({
           preload="metadata"
           aria-label={nombre}
           className={claseMedia}
+          onError={alFallar}
         />
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
-        <img key={actual.url} src={actual.url} alt={nombre} className={claseMedia} />
+        <img key={actual.url} src={actual.url} alt={nombre} className={claseMedia} onError={alFallar} />
       )}
 
       {n > 1 && (
