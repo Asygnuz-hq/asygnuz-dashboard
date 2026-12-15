@@ -6,6 +6,7 @@ import { mensajeDeErrorClaude } from "@/lib/propuestas/extraccion";
 import { responderAsistente } from "@/lib/asistente/asistente";
 import { sinSecretos } from "@/lib/ia/claude";
 import { leerConexionConTokens, listarConexionesConTokens } from "@/lib/meta/conexion";
+import { rolSegunModulos } from "@/lib/asistente/rol";
 
 // Una pregunta con varias consultas (Kaneo + Meta) puede tardar 30-60 s.
 export const maxDuration = 120;
@@ -21,17 +22,6 @@ const chatSchema = z.object({
     .min(1)
     .max(40),
 });
-
-// Qué ve la persona en el asistente sale de sus módulos (tenant ∩ persona,
-// ver schema-permisos-persona.sql): sin Financiero ni Marketing y Pauta no
-// tiene herramientas de pauta ni de plata.
-async function rolSegunModulos(supabase: Awaited<ReturnType<typeof createClient>>): Promise<"admin" | "pm" | "equipo"> {
-  const { data } = await supabase.rpc("modulos_habilitados_tenant");
-  const modulos = (data ?? {}) as Record<string, unknown>;
-  if (modulos.financiero === true) return "admin";
-  if (modulos.marketing_pauta === true) return "pm";
-  return "equipo";
-}
 
 // POST /api/asistente
 // Chat interno para JM y el PM. Solo lee datos y propone tareas a la bandeja

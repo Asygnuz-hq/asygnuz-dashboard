@@ -44,9 +44,8 @@ function Procedencia({ p }: { p: Propuesta }) {
         : p.solicitante
           ? "WhatsApp · chat directo"
           : "WhatsApp"
-      : p.origen === "portal" && p.grupo
-        ? p.grupo
-        : ORIGEN[p.origen];
+      : // Portal: «Portal de <cliente>». Asistente: «Claude (MCP)» si vino por el conector.
+        p.grupo || ORIGEN[p.origen];
   return (
     <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
       <span title="Cuándo se creó la solicitud">

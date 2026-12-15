@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { ChatAsistente } from "@/components/asistente/ChatAsistente";
+import { ConectarClaude } from "@/components/asistente/ConectarClaude";
 
 export default function AsistentePage() {
   return (
@@ -12,6 +13,7 @@ export default function AsistentePage() {
       <Link href="/asistente/conocimiento" className="text-xs text-muted underline self-start -mt-2">
         Contexto del asistente: lo que sabe del equipo, los clientes y los procesos →
       </Link>
+      <ConectarClaude />
       <div className="flex-1 min-h-0">
         <ChatAsistente />
       </div>
