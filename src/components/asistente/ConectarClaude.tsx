@@ -89,8 +89,9 @@ export function ConectarClaude() {
       <summary className="cursor-pointer text-xs font-semibold">Conectar con Claude (MCP)</summary>
       <div className="mt-3 flex flex-col gap-3">
         <p className="text-xs text-muted">
-          Claude usa las mismas herramientas de este asistente: lee Kaneo, aprobaciones, reuniones, parrilla y (según tu
-          acceso) pauta. No crea ni cambia nada: las tareas que proponga quedan en Aprobaciones hasta que las apruebes.
+          Claude lee lo mismo que tú ves en el dashboard: Kaneo, aprobaciones, reuniones y parrilla, y según tus permisos
+          finanzas, nómina, CRM, portales, bandeja de Instagram y pauta. No crea ni cambia nada: las tareas que proponga
+          quedan en Aprobaciones hasta que las apruebes.
         </p>
 
         <form onSubmit={crear} className="flex flex-col sm:flex-row gap-2">

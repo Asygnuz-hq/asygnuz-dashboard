@@ -3,6 +3,16 @@ import { herramientasAsistente, type ContextoAsistente } from "@/lib/asistente/h
 import { textoConocimiento } from "@/lib/asistente/conocimiento";
 import { metaDeAsygnuz } from "@/lib/whatsapp/procesar";
 import type { PrincipalMcp } from "./tokens";
+import { HERRAMIENTAS_MODULOS } from "./modulos";
+import { esquemaJson, visible } from "./modulos/base";
+
+const NOMBRE_MODULO: Record<string, string> = {
+  financiero: "Financiero (clientes, cobros, ingresos, cuentas)",
+  nomina: "Nómina (equipo y pagos)",
+  crm: "CRM (prospección y casos de negocio)",
+  portal_cliente: "portales de clientes",
+  marketing_pauta: "marketing (bandeja de Instagram e informes de pauta)",
+};
 
 // Servidor MCP mínimo (Streamable HTTP sin estado, respuestas JSON), como el
 // de One Star: initialize, ping, tools/list y tools/call. Las herramientas son
@@ -44,6 +54,9 @@ function instrucciones(p: PrincipalMcp): string {
     "la parrilla de contenido de los clientes",
     "la bandeja de Aprobaciones",
     "las actas de reuniones y los resúmenes de los grupos de WhatsApp",
+    ...Object.entries(NOMBRE_MODULO)
+      .filter(([m]) => p.modulos[m] && HERRAMIENTAS_MODULOS.some((h) => h.modulo === m))
+      .map(([, nombre]) => nombre),
   ]
     .filter(Boolean)
     .join(", ");
@@ -80,7 +93,8 @@ function herramientasPara(p: PrincipalMcp): Herramienta[] {
     return {
       name: h.name,
       description: h.description,
-      inputSchema: h.input_schema,
+      // Sin "$schema": igual que las de los módulos (algunos clientes lo rechazan).
+      inputSchema: (({ $schema: _s, ...resto }) => (void _s, resto))(h.input_schema as Record<string, unknown>),
       soloLectura: h.name !== "proponer_tarea",
       ejecutar: async (args) => {
         const salida = await h.run(h.parse(args ?? {}));
@@ -100,7 +114,19 @@ function herramientasPara(p: PrincipalMcp): Herramienta[] {
       { type: "text", text: (await textoConocimiento(p.tenantId, "equipo")) || "El equipo todavía no ha escrito contexto." },
     ],
   };
-  return [contexto, ...delAsistente];
+  const deModulos: Herramienta[] = HERRAMIENTAS_MODULOS.filter((h) => visible(h, p)).map((h) => ({
+    name: h.name,
+    description: `${h.description} Solo lectura.`,
+    inputSchema: esquemaJson(h),
+    soloLectura: true,
+    ejecutar: async (args) => {
+      const salida = await h.run(h.input.parse(args ?? {}), { p, admin: createAdminClient() });
+      return [{ type: "text", text: typeof salida === "string" ? salida : JSON.stringify(salida) }];
+    },
+  }));
+
+  // Kaneo, Aprobaciones y reuniones son de Operación.
+  return [contexto, ...(p.modulos.operacion ? delAsistente : []), ...deModulos];
 }
 
 function describir(h: Herramienta) {

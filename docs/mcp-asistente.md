@@ -1,6 +1,18 @@
 # Conector MCP del asistente
 
-Claude (Claude Code u otro cliente MCP) usa las herramientas del asistente del dashboard: Kaneo (proyectos, tareas, carga), Aprobaciones, actas de reuniones y resúmenes de WhatsApp, parrilla de contenido y, si la persona tiene acceso, la pauta de Meta por cliente.
+Claude (claude.ai, Claude Code u otro cliente MCP) lee el dashboard con los permisos de quien se conecta:
+
+| Módulo (lo que exige) | Herramientas |
+|---|---|
+| Operación | contexto_asygnuz, proyectos_y_personas, tareas_de_proyecto, carga_del_equipo, reuniones_recientes, aprobaciones, parrilla, proponer_tarea |
+| Marketing y Pauta o Financiero | clientes_con_pauta, pauta_de_cliente, informe_de_pauta |
+| Financiero | resumen_financiero, cuentas_por_cobrar, ingresos_del_mes, ingresos_por_cliente, saldos_cuentas, movimientos_cuenta, clientes_financiero, deudas_personales (solo ASYGNUZ) |
+| Nómina | equipo_actual, pago_disenadores_mes, resumen_nomina_mes, detalle_disenador, historial_nominas |
+| CRM (+ prospeccion / casos_negocio) | resumen_pipeline_crm, leads_recientes, resumen_prospeccion, prospectos, detalle_prospecto, negocios_crm |
+| Operación + gestiona portales | portales_de_clientes, piezas_por_aprobar, resumen_de_portal, avance_de_cliente (además pauta) |
+| Marketing + gestiona portales | bandeja_sin_responder, flujos_de_instagram |
+
+Los módulos se recalculan en cada llamada (organización ∩ persona, como `modulos_habilitados_tenant()`): quitarle un módulo a alguien en Permisos lo corta al instante. Las vistas SQL no traen `tenant_id`, así que las herramientas leen las tablas base filtradas por organización y sin borrados (`src/lib/mcp/modulos/`). De la bandeja solo sale una vista previa de 140 caracteres; nunca tokens, rutas de Storage ni el JSON crudo de Meta.
 
 **Solo lee.** La única escritura es `proponer_tarea`, y la tarea queda en Aprobaciones hasta que Manuel la apruebe en el dashboard. Nada se crea en Kaneo ni en Meta desde aquí. En Aprobaciones se ve como `Claude (MCP) · Pidió: <persona>`.
 

@@ -47,7 +47,10 @@ export default async function AutorizarPage({ searchParams }: { searchParams: Pr
         </p>
       </div>
       <ul className="text-sm flex flex-col gap-1.5 list-disc pl-5">
-        <li>Leer Kaneo (proyectos, tareas y carga del equipo), Aprobaciones, reuniones, la parrilla y, si tu acceso lo permite, la pauta.</li>
+        <li>
+          Leer lo que tú ves en el dashboard: Kaneo, Aprobaciones, reuniones y parrilla; y según tus permisos, finanzas,
+          nómina, CRM, portales de clientes, bandeja de Instagram y pauta.
+        </li>
         <li>Proponer tareas: quedan en Aprobaciones hasta que las apruebes.</li>
         <li>No puede crear, cambiar, aprobar ni publicar nada.</li>
       </ul>

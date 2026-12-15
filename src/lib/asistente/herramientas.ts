@@ -481,11 +481,12 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
   const parrilla = betaZodTool({
     name: "parrilla",
     description:
-      "Parrilla de contenido de los clientes: pieza, cliente, formato, plataforma, fecha y hora de publicación, estado (grabacion, edicion, revision, publicado) y aprobación del cliente. Sin fechas trae desde ayer hasta 14 días adelante. Solo lectura.",
+      "Parrilla de contenido de los clientes: pieza, cliente, formato, plataforma, fecha y hora de publicación, estado (idea, grabacion, edicion, revision, por_publicar, programado, publicado) y aprobación del cliente. Sin fechas trae desde ayer hasta 14 días adelante. Solo lectura.",
     inputSchema: z.object({
       cliente: z.string().optional().describe("Nombre o parte del nombre del cliente"),
       ...periodo,
-      estado: z.enum(["grabacion", "edicion", "revision", "publicado"]).optional(),
+      // Los 7 estados de la parrilla v4 (ESTADOS_CONTENIDO): antes solo 4 y no se podía filtrar "por publicar".
+      estado: z.enum(["idea", "grabacion", "edicion", "revision", "por_publicar", "programado", "publicado"]).optional(),
     }),
     run: ({ cliente, desde, hasta, estado }) =>
       seguro("parrilla", async () => {

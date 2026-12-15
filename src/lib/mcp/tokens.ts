@@ -17,7 +17,45 @@ export type PrincipalMcp = {
   tenantId: string;
   persona: string;
   rol: RolAsistente;
+  // Módulos que la persona ve HOY en el dashboard (organización ∩ persona).
+  modulos: Record<string, boolean>;
+  // Lo mismo que gestiona_portales(): portales de clientes y bandeja de Instagram.
+  gestionaPortales: boolean;
 };
+
+const MODULOS = ["financiero", "marketing_pauta", "crm", "operacion", "nomina", "portal_cliente"];
+
+// Lo mismo que modulos_habilitados_tenant() (schema-permisos-persona.sql),
+// pero para una persona dada y sin sesión: sin modulos_permitidos ve lo de su
+// organización; con ellos, solo los módulos que estén en ambos lados.
+export function modulosDePersona(
+  delTenant: Record<string, unknown> | null,
+  permitidos: unknown
+): Record<string, boolean> {
+  const tenant = delTenant ?? {};
+  const salida: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(tenant)) {
+    if (!MODULOS.includes(k)) {
+      salida[k] = v === true;
+      continue;
+    }
+    const permitido =
+      permitidos === null || permitidos === undefined
+        ? true
+        : Array.isArray(permitidos)
+          ? permitidos.includes(k)
+          : typeof permitidos === "object" && k in (permitidos as object);
+    salida[k] = v === true && permitido;
+  }
+  return salida;
+}
+
+// Igual que rolSegunModulos, a partir de los módulos ya calculados.
+export function rolDesdeModulos(m: Record<string, boolean>): RolAsistente {
+  if (m.financiero) return "admin";
+  if (m.marketing_pauta) return "pm";
+  return "equipo";
+}
 
 export function hashearTokenMcp(token: string): string {
   return crypto.createHash("sha256").update(token.trim()).digest("hex");
@@ -45,10 +83,12 @@ export async function autenticarMcp(encabezado: string | null): Promise<Principa
 
   const { data: perfil } = await admin
     .from("profiles")
-    .select("tenant_id, aprueba_propuestas")
+    .select("tenant_id, aprueba_propuestas, modulos_permitidos, gestiona_portales")
     .eq("id", fila.user_id)
     .maybeSingle();
   if (!perfil?.aprueba_propuestas || perfil.tenant_id !== fila.tenant_id) return null;
+  const { data: tenant } = await admin.from("tenants").select("modulos_habilitados").eq("id", fila.tenant_id).maybeSingle();
+  const modulos = modulosDePersona(tenant?.modulos_habilitados as Record<string, unknown> | null, perfil.modulos_permitidos);
 
   await admin.from("mcp_tokens").update({ ultimo_uso_en: new Date().toISOString() }).eq("id", fila.id);
 
@@ -57,6 +97,9 @@ export async function autenticarMcp(encabezado: string | null): Promise<Principa
     userId: fila.user_id as string,
     tenantId: fila.tenant_id as string,
     persona: (fila.persona as string | null) || "Alguien del equipo",
-    rol: fila.rol as RolAsistente,
+    // El rol se recalcula en cada llamada: si le quitan Financiero, deja de ver pauta y plata.
+    rol: rolDesdeModulos(modulos),
+    modulos,
+    gestionaPortales: perfil.gestiona_portales === true,
   };
 }
