@@ -57,8 +57,19 @@ export async function updateSession(request: NextRequest) {
   };
 
   const isLoginPage = pathname.startsWith("/login");
+  // Pantalla de permiso del conector MCP (OAuth): tras iniciar sesión (y el
+  // 2FA) hay que volver a ella con sus parámetros, no caer en la home.
+  const volverOAuth = pathname.startsWith("/asistente/autorizar") ? `${pathname}${request.nextUrl.search}` : null;
+  const aLogin = () => {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = "";
+    if (volverOAuth) url.searchParams.set("volver", volverOAuth);
+    return redirigir(url);
+  };
 
   if (!user && !isLoginPage) {
+    if (volverOAuth) return aLogin();
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return redirigir(url);
@@ -74,7 +85,7 @@ export async function updateSession(request: NextRequest) {
       return redirigir(url);
     };
 
-    if (estado === "verificar" && !isLoginPage) return redirigirA("/login");
+    if (estado === "verificar" && !isLoginPage) return volverOAuth ? aLogin() : redirigirA("/login");
     if (estado === "enrolar" && !enActivar2fa) return redirigirA("/activar-2fa");
     if (estado === "ok" && (isLoginPage || enActivar2fa)) {
       return redirigirA(subdominioPortal ? "/portal" : "/");
