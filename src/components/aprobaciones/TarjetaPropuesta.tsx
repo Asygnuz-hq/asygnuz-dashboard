@@ -15,12 +15,56 @@ const campo =
   "w-full px-3 py-2 text-sm rounded-xl glass border border-border text-foreground focus:outline-none focus:ring-2 focus:ring-foreground/20";
 const etiqueta = "text-[11px] font-semibold uppercase tracking-wide text-muted";
 
-// De dónde salió la propuesta (las de reuniones ya van bajo su reunión).
-const ORIGEN: Partial<Record<Propuesta["origen"], string>> = {
-  chat: "Del asistente",
-  whatsapp: "Pedido por WhatsApp",
-  portal: "Pedido desde el portal",
+// De dónde salió la propuesta.
+const ORIGEN: Record<Propuesta["origen"], string> = {
+  reunion: "De la reunión",
+  chat: "Asistente del dashboard",
+  whatsapp: "WhatsApp",
+  portal: "Portal del cliente",
 };
+
+// "14 dic 2026, 3:45 p. m." en hora de Colombia.
+const fechaHora = new Intl.DateTimeFormat("es-CO", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "America/Bogota",
+});
+
+// Cuándo entró, desde dónde y quién la pidió. Las de WhatsApp sin grupo
+// vienen de un chat 1 a 1; las viejas no guardaban ni grupo ni persona.
+function Procedencia({ p }: { p: Propuesta }) {
+  const creada = new Date(p.creado_en);
+  const donde =
+    p.origen === "whatsapp"
+      ? p.grupo
+        ? `WhatsApp · grupo «${p.grupo}»`
+        : p.solicitante
+          ? "WhatsApp · chat directo"
+          : "WhatsApp"
+      : p.origen === "portal" && p.grupo
+        ? p.grupo
+        : ORIGEN[p.origen];
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+      <span title="Cuándo se creó la solicitud">
+        {Number.isNaN(creada.getTime()) ? "Sin fecha" : fechaHora.format(creada)}
+      </span>
+      <span aria-hidden>·</span>
+      <span>{donde}</span>
+      {p.solicitante && (
+        <>
+          <span aria-hidden>·</span>
+          <span>
+            Pidió: <span className="font-semibold text-foreground">{p.solicitante}</span>
+          </span>
+        </>
+      )}
+    </p>
+  );
+}
 
 export function TarjetaPropuesta({
   propuesta,
@@ -89,9 +133,10 @@ export function TarjetaPropuesta({
 
   return (
     <article className="rounded-2xl border border-border p-4 flex flex-col gap-3">
+      <Procedencia p={propuesta} />
       <div className="flex flex-col gap-1">
         <label htmlFor={id("titulo")} className={etiqueta}>
-          Tarea{ORIGEN[propuesta.origen] ? ` · ${ORIGEN[propuesta.origen]}` : ""}
+          Tarea
         </label>
         <input
           id={id("titulo")}

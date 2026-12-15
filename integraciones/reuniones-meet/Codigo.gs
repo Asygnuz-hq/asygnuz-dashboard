@@ -166,7 +166,7 @@ function enviar(archivo, token) {
   const transcripcion = textoDelArchivo(real);
   if (transcripcion.trim().length < 200) {
     console.log(`Se omite (sin texto suficiente o formato no soportado): ${archivo.getName()}`);
-    return "omitido";
+    return "omitido: sin texto";
   }
   const { titulo, fecha } = tituloYFecha(real);
   const respuesta = UrlFetchApp.fetch(DASHBOARD, {
@@ -186,7 +186,8 @@ function enviar(archivo, token) {
   const codigo = respuesta.getResponseCode();
   console.log(`${archivo.getName()} → ${codigo} ${respuesta.getContentText().slice(0, 200)}`);
   if (codigo >= 200 && codigo < 300) return "ok";
-  return codigo >= 400 && codigo < 500 && codigo !== 401 && codigo !== 429 ? "omitido" : "error";
+  // Se guarda el código: así estado() dice por qué no entró.
+  return codigo >= 400 && codigo < 500 && codigo !== 401 && codigo !== 429 ? `omitido: HTTP ${codigo}` : "error";
 }
 
 // Título y fecha de la reunión:
@@ -223,5 +224,27 @@ function probar() {
     "desde",
     new Date(Date.now() - DIAS_PRIMERA_VEZ * 86400000).toISOString()
   );
+  revisar();
+}
+
+// Diagnóstico: qué pasó con cada archivo de la carpeta ("ok", "omitido…" o
+// "sin enviar"). Correrlo en la cuenta dueña y mirar el registro.
+function estado() {
+  const props = PropertiesService.getUserProperties();
+  const archivos = carpetaCentral().getFiles();
+  while (archivos.hasNext()) {
+    const f = archivos.next();
+    console.log(`${f.getName()} → ${props.getProperty("enviado:" + f.getId()) || "sin enviar"}`);
+  }
+}
+
+// Olvida qué se envió y vuelve a mandar toda la carpeta. Es seguro: el
+// dashboard reconoce lo que ya tiene y no lo duplica. El registro muestra la
+// respuesta del dashboard para cada archivo.
+function reenviarCarpeta() {
+  const props = PropertiesService.getUserProperties();
+  Object.keys(props.getProperties())
+    .filter((k) => k.indexOf("enviado:") === 0)
+    .forEach((k) => props.deleteProperty(k));
   revisar();
 }

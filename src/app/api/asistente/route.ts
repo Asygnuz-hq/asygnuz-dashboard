@@ -49,6 +49,7 @@ export async function POST(request: Request) {
       tenantId: auth.tenantId,
       alcance: { tipo: "interno", rol: await rolSegunModulos(supabase), kaneoUserId: null },
       origenPropuesta: "chat",
+      solicitud: { solicitante: auth.nombre || null, grupo: null },
       // En el dashboard, Meta se lee con la sesión (RLS del tenant).
       meta: {
         listar: () => listarConexionesConTokens(supabase),

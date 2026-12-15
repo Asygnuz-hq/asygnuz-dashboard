@@ -31,12 +31,18 @@ async function autorizado(encabezado: string | null): Promise<boolean> {
 // ASYGNUZ: este flujo es de la operación interna, no de los clientes del SaaS.
 export async function POST(request: Request) {
   if (!(await autorizado(request.headers.get("authorization")))) {
+    console.warn("[reuniones] envío rechazado (401)");
     return Response.json({ error: "No autorizado." }, { status: 401 });
   }
 
   const validado = await bodyValido(request, ingresarReunionSchema);
-  if (validado instanceof Response) return validado;
+  if (validado instanceof Response) {
+    // El script marca un 400 como omitido y no reintenta: que quede en el log.
+    console.warn("[reuniones] envío con datos inválidos (400)", await validado.clone().text());
+    return validado;
+  }
   const datos = validado.data;
+  console.info("[reuniones] llegó", datos.origen, datos.titulo, datos.fecha ?? "", `${datos.transcripcion.length} caracteres`);
 
   const admin = createAdminClient();
 

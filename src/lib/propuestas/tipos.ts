@@ -37,6 +37,10 @@ export type Propuesta = {
   estado: "pendiente" | "error";
   error: string | null;
   creado_en: string;
+  // Quién la pidió y desde dónde (grupo de WhatsApp, portal). Vacíos en las
+  // de reuniones y en las que entraron antes de guardarse esto.
+  solicitante?: string | null;
+  grupo?: string | null;
 };
 
 export type Opcion = { id: string; nombre: string };

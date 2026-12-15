@@ -11,6 +11,7 @@ import {
 import { getKaneoConfigForTenant } from "@/lib/kaneo/tenant-config";
 import { fetchInsights, fetchMonedaCuentaAnuncios, type MetaConexion } from "@/lib/meta/client";
 import { contextoKaneo } from "@/lib/propuestas/procesar";
+import { insertarPropuesta, type Solicitud } from "@/lib/propuestas/insertar";
 import { avanceDeProyectos, clientesDeProyectos, tareasAbiertasDe } from "./kaneoDirecto";
 import { fechaValida } from "@/lib/propuestas/schemas";
 import {
@@ -69,6 +70,8 @@ export type ContextoAsistente = {
   // Solo desde WhatsApp: dónde se está hablando y quién de la lista escribe.
   // Con esto se programan recordatorios en ese mismo chat.
   whatsapp?: { chatJid: string; grupoId: string | null; persona: QuienProgramaWa | null };
+  // Quién está pidiendo y desde dónde: queda en la solicitud de Aprobaciones.
+  solicitud?: Solicitud;
 };
 
 // Una herramienta que falla le devuelve el motivo al modelo en vez de cortar
@@ -138,9 +141,9 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
   }) {
     if (!t.titulo.trim()) return "Falta el título.";
     const { proyectos, personas } = await contextoKaneo(ctx.tenantId);
-    const { error } = await createAdminClient()
-      .from("ia_propuestas")
-      .insert({
+    const { error } = await insertarPropuesta(
+      createAdminClient(),
+      {
         tenant_id: ctx.tenantId,
         origen: ctx.origenPropuesta,
         titulo: t.titulo.trim().slice(0, 200),
@@ -149,7 +152,9 @@ export function herramientasAsistente(ctx: ContextoAsistente, propuestasCreadas:
         kaneo_user_id: personas.some((p) => p.id === t.responsable_id) ? t.responsable_id : null,
         fecha_limite: fechaValida(t.fecha_limite) ? t.fecha_limite : null,
         prioridad: t.prioridad ?? "no-priority",
-      });
+      },
+      ctx.solicitud
+    );
     if (error) throw error;
     propuestasCreadas.push(t.titulo.trim());
     // Al cliente no se le habla de Kaneo ni de la bandeja interna.

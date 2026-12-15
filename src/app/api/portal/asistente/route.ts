@@ -165,6 +165,11 @@ export async function POST(request: Request) {
           kaneoProyectoIds: await proyectosDelPortal(cliente.id),
         },
         origenPropuesta: "portal",
+        // En la vista previa pide alguien de ASYGNUZ, no el cliente.
+        solicitud: {
+          solicitante: (nombre && !nombre.includes("@") ? nombre : user.email) ?? null,
+          grupo: `Portal de ${cliente.nombre}${tenant.id === ASYGNUZ_TENANT_ID ? " (vista previa)" : ""}`,
+        },
         meta: metaDelCliente(metaIds),
       },
       { canal: "portal", quienPregunta: nombre && !nombre.includes("@") ? nombre : undefined }

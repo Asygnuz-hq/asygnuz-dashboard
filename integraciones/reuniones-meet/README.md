@@ -18,3 +18,11 @@ Si la configuración de Google lo pide: Configuración avanzada → Ir a Reunion
 ## En cada reunión de trabajo
 
 Activar **Tomar notas con Gemini** con transcripción, y al cerrar decir los compromisos con nombre y fecha.
+
+## Si una reunión no llega a Aprobaciones
+
+En la cuenta dueña (juan.marin@asygnuz.com), en el proyecto de Apps Script:
+
+1. Ejecuta `estado`: el registro dice por cada archivo de la carpeta si quedó `ok`, `omitido: …` (con el motivo) o `sin enviar`.
+2. Ejecuta `reenviarCarpeta`: vuelve a mandar todo; el dashboard no duplica lo que ya tiene. El registro muestra la respuesta para cada archivo.
+3. Del lado del dashboard, los rechazos quedan en los logs de Vercel con `[reuniones]`.

@@ -12,6 +12,7 @@ import { idDeJid, leerMensaje, mencionaAlBot, type MensajeEntrante } from "./eve
 import { detectarPedido } from "./pedidos";
 import { buscarAtajo } from "./atajos";
 import { proyectosDelPortal } from "@/lib/asistente/kaneoDirecto";
+import { insertarPropuesta, type Solicitud } from "@/lib/propuestas/insertar";
 import { enfoqueDeGrupo, enfoqueVeCarga, proyectosDeGrupo } from "@/lib/asistente/enfoque";
 
 // El asistente de WhatsApp es de la operación interna de ASYGNUZ.
@@ -205,8 +206,10 @@ async function alcanceDeCliente(tenantClienteId: string): Promise<Alcance | null
   };
 }
 
-function contexto(alcance: Alcance, whatsapp?: ContextoAsistente["whatsapp"]): ContextoAsistente {
-  return { tenantId: TENANT, alcance, origenPropuesta: "whatsapp", meta: metaDeAsygnuz, whatsapp };
+// solicitud: quién escribe y en qué grupo (null en un chat 1 a 1), para que
+// lo que pida quede firmado en Aprobaciones.
+function contexto(alcance: Alcance, whatsapp?: ContextoAsistente["whatsapp"], solicitud?: Solicitud): ContextoAsistente {
+  return { tenantId: TENANT, alcance, origenPropuesta: "whatsapp", meta: metaDeAsygnuz, whatsapp, solicitud };
 }
 
 const quienEnWa = (p: Persona) => ({ id: p.id, nombre: p.nombre, telefono: p.telefono, rol: p.rol });
@@ -336,7 +339,11 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
       if (!alcanceCliente) return;
       const { texto } = await responderAsistente(
         await historialChat(m.chatJid),
-        contexto(alcanceCliente, { chatJid: m.chatJid, grupoId: null, persona: quienEnWa(persona) }),
+        contexto(
+          alcanceCliente,
+          { chatJid: m.chatJid, grupoId: null, persona: quienEnWa(persona) },
+          { solicitante: persona.nombre, grupo: null }
+        ),
         { canal: "whatsapp", quienPregunta: persona.nombre }
       );
       await enviarYGuardar(m.chatJid, texto, { respuestaA: persona.telefono });
@@ -348,7 +355,8 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
       await historialChat(m.chatJid),
       contexto(
         { tipo: "interno", rol: persona.rol, kaneoUserId: persona.kaneo_user_id },
-        { chatJid: m.chatJid, grupoId: null, persona: quienEnWa(persona) }
+        { chatJid: m.chatJid, grupoId: null, persona: quienEnWa(persona) },
+        { solicitante: persona.nombre, grupo: null }
       ),
       { canal: "whatsapp", quienPregunta: persona.nombre }
     );
@@ -367,15 +375,17 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
       const pedido = await detectarPedido(m.texto, clienteNombre);
       if (pedido) {
         const proyectos = await proyectosDelGrupo(grupo);
-        await createAdminClient()
-          .from("ia_propuestas")
-          .insert({
+        await insertarPropuesta(
+          createAdminClient(),
+          {
             tenant_id: TENANT,
             origen: "whatsapp",
             kaneo_project_id: proyectos.length === 1 ? proyectos[0] : null,
             titulo: pedido.titulo,
             descripcion: `${clienteNombre}: ${pedido.descripcion}\n\nPedido en WhatsApp de ${m.autorNombre ?? "el cliente"}.`,
-          });
+          },
+          { solicitante: persona?.nombre ?? m.autorNombre ?? null, grupo: grupo.nombre ?? clienteNombre }
+        );
         await reaccionar(m.clave, "✅").catch((err) => console.error("[whatsapp] reacción", err));
       }
     }
@@ -426,7 +436,8 @@ export async function procesarEventoWhatsApp(evento: unknown): Promise<void> {
 
   const pregunta = `Conversación reciente del grupo, para contexto:\n${await conversacionReciente(grupo.id, m.waId)}\n\nMensaje de ${quienLlama} que te llama:\n${m.texto}`;
   const enWa = { chatJid: m.chatJid, grupoId: grupo.id, persona: persona ? quienEnWa(persona) : null };
-  const { texto } = await responderAsistente([{ rol: "usuario", texto: pregunta }], contexto(alcance, enWa), {
+  const solicitud = { solicitante: persona?.nombre ?? m.autorNombre ?? null, grupo: grupo.nombre ?? clienteNombre };
+  const { texto } = await responderAsistente([{ rol: "usuario", texto: pregunta }], contexto(alcance, enWa, solicitud), {
     canal: "whatsapp",
     quienPregunta: quienLlama,
   });

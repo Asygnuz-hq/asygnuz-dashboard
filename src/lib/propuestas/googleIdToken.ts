@@ -72,9 +72,14 @@ export async function correoDeTokenGoogle(token: string): Promise<string | null>
   // Si se fijó el aud (el id del proyecto de Apps Script), se exige; si no, se
   // registra para fijarlo después y que solo ese script pueda mandar reuniones.
   const audEsperado = process.env.REUNIONES_GOOGLE_AUD?.trim();
-  if (audEsperado && datos.aud !== audEsperado) return null;
+  if (audEsperado && datos.aud !== audEsperado) {
+    console.warn("[reuniones] token rechazado: aud distinto de REUNIONES_GOOGLE_AUD", datos.aud);
+    return null;
+  }
   if (!audEsperado) console.info("[reuniones] token de Google con aud", datos.aud);
 
   const correo = datos.email?.toLowerCase();
-  return correo && permitidos.has(correo) ? correo : null;
+  if (correo && permitidos.has(correo)) return correo;
+  console.warn("[reuniones] token rechazado: la cuenta no está en REUNIONES_GOOGLE_EMAILS", correo);
+  return null;
 }
